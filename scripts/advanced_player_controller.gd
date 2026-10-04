@@ -521,6 +521,17 @@ func take_damage(amount: float) -> void:
 		_stun_timer = 0.18
 
 
+## Лечение игрока (публичный API для внешних систем, напр. loot_system).
+## Единственный источник оповещения об изменении HP — как и take_damage().
+func heal(amount: float) -> void:
+	if not alive or amount <= 0.0:
+		return
+	hp = clampf(hp + amount, 0.0, MAX_HP)
+	hp_changed.emit(hp, MAX_HP)
+	EventBus.player_hp_changed.emit(hp, MAX_HP)
+	BugTracker.step("Player healed (%.0f). HP: %.0f/%.0f." % [amount, hp, MAX_HP])
+
+
 func _sword_tween(target_z: float) -> void:
 	var tw := create_tween()
 	tw.tween_property(_sword, "rotation:z", target_z, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)

@@ -13,6 +13,12 @@ var _fence_rails: Array[Transform3D] = []
 
 var _lamp_lights: Array[OmniLight3D] = []
 
+# Кэш материалов: одинаковые параметры → один Resource (меньше памяти,
+# меньше узлов ресурсов, шанс на авто-батчинг draw calls). Ключ обязан
+# соответствовать параметрам: повторный вызов с тем же ключом возвращает
+# уже созданный ресурс и НЕ перезаписывает его параметры.
+var _materials: Dictionary = {}
+
 # Корень сцены (World3D) для Environment/освещения и контейнер $World для геометрии.
 var _world_root: Node3D
 var _world_node: Node3D
@@ -28,6 +34,30 @@ func initialize(world_root: Node3D, world_node: Node3D) -> void:
 ## Мигающие лампы/костры — отдаём массив оркестратору для анимации в _process.
 func get_lamp_lights() -> Array[OmniLight3D]:
 	return _lamp_lights
+
+
+## Фабрика материалов с кэшем: одинаковый (albedo, roughness, metallic, emission)
+## должен жить под одним ключом. Повторное использование одного Resource для
+## многих мешей дешевле, чем создание нового StandardMaterial3D на каждый объект.
+## ShaderMaterial (трава/кроны) через этот метод НЕ проходит — у них свои параметры.
+func _get_or_create_material(key: StringName, albedo: Color, roughness: float = 1.0,
+		metallic: float = 0.0, emission: Color = Color.BLACK,
+		emission_energy: float = 0.0) -> StandardMaterial3D:
+	if _materials.has(key):
+		var cached := _materials[key] as StandardMaterial3D
+		if not cached.albedo_color.is_equal_approx(albedo):
+			push_warning("Material cache: key '%s' reused with different albedo — keeping first version." % key)
+		return cached
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = albedo
+	mat.roughness = roughness
+	mat.metallic = metallic
+	if emission_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = emission
+		mat.emission_energy_multiplier = emission_energy
+	_materials[key] = mat
+	return mat
 
 
 # ------------------------------------------------------------------ графика
@@ -203,12 +233,8 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	body.rotation.y = yaw
 	_world_node.add_child(body)
 
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.32, 0.26, 0.19)
-	wall_mat.roughness = 0.9
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = Color(0.24, 0.23, 0.22)
-	roof_mat.roughness = 0.7
+	var wall_mat := _get_or_create_material(&"house_wall", Color(0.32, 0.26, 0.19), 0.9)
+	var roof_mat := _get_or_create_material(&"house_roof", Color(0.24, 0.23, 0.22), 0.7)
 
 	# Стены.
 	var walls := MeshInstance3D.new()
@@ -227,11 +253,8 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	roof.position.y = 2.9
 	body.add_child(roof)
 	# Свет в окне — жёлтый прямоугольник с эмиссией.
-	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color(1.0, 0.8, 0.45)
-	win_mat.emission_enabled = true
-	win_mat.emission = Color(1.0, 0.7, 0.35)
-	win_mat.emission_energy_multiplier = 2.0
+	var win_mat := _get_or_create_material(&"house_window", Color(1.0, 0.8, 0.45),
+			1.0, 0.0, Color(1.0, 0.7, 0.35), 2.0)
 	var win := MeshInstance3D.new()
 	var wnb := BoxMesh.new()
 	wnb.size = Vector3(0.55, 0.5, 0.05)
@@ -248,15 +271,15 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	body.add_child(col)
 
 
-func _build_lamp(pos: Vector3) -> void:
+## with_light=false — emissive-суррогат без OmniLight3D: яркий шар-«ртуть»
+## остаётся (Glow его подхватывает), но объект не занимает свет в кластеризации
+## forward+. В деревне реальный свет — только у 2 ключевых фонарей (план 2b.3).
+func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	var pole := StaticBody3D.new()
 	pole.position = pos
 	_world_node.add_child(pole)
 
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.16, 0.17, 0.19)
-	metal.metallic = 0.7
-	metal.roughness = 0.5
+	var metal := _get_or_create_material(&"lamp_metal", Color(0.16, 0.17, 0.19), 0.5, 0.7)
 
 	var shaft := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -270,11 +293,8 @@ func _build_lamp(pos: Vector3) -> void:
 	pole.add_child(shaft)
 
 	# Лампа-шар с эмиссией.
-	var lamp_mat := StandardMaterial3D.new()
-	lamp_mat.albedo_color = Color(0.95, 0.9, 0.6)
-	lamp_mat.emission_enabled = true
-	lamp_mat.emission = Color(0.9, 0.85, 0.5)
-	lamp_mat.emission_energy_multiplier = 3.0
+	var lamp_mat := _get_or_create_material(&"lamp_glow", Color(0.95, 0.9, 0.6),
+			1.0, 0.0, Color(0.9, 0.85, 0.5), 3.0)
 	var lamp := MeshInstance3D.new()
 	var sp := SphereMesh.new()
 	sp.radius = 0.22
@@ -311,15 +331,14 @@ func _build_lamp(pos: Vector3) -> void:
 	_lamp_lights.append(light)
 
 
-func _build_fire_barrel(pos: Vector3) -> void:
+## with_light=false — только emissive-угли (Glow + тёплое зарево без OmniLight3D).
+## В деревне реальный огонь горит у1 ключевой бочки (план 2b.3).
+func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	var barrel := StaticBody3D.new()
 	barrel.position = pos
 	_world_node.add_child(barrel)
 
-	var rust := StandardMaterial3D.new()
-	rust.albedo_color = Color(0.3, 0.2, 0.14)
-	rust.metallic = 0.6
-	rust.roughness = 0.8
+	var rust := _get_or_create_material(&"barrel_rust", Color(0.3, 0.2, 0.14), 0.8, 0.6)
 
 	var b := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
@@ -339,11 +358,8 @@ func _build_fire_barrel(pos: Vector3) -> void:
 	es.height = 0.36
 	es.radial_segments = 6
 	es.rings = 3
-	var ember_mat := StandardMaterial3D.new()
-	ember_mat.albedo_color = Color(1.0, 0.45, 0.1)
-	ember_mat.emission_enabled = true
-	ember_mat.emission = Color(1.0, 0.4, 0.08)
-	ember_mat.emission_energy_multiplier = 3.0
+	var ember_mat := _get_or_create_material(&"barrel_ember", Color(1.0, 0.45, 0.1),
+			1.0, 0.0, Color(1.0, 0.4, 0.08), 3.0)
 	es.material = ember_mat
 	ember.mesh = es
 	ember.position.y = 1.0
@@ -388,9 +404,7 @@ func _build_crate(pos: Vector3) -> void:
 	var crate := StaticBody3D.new()
 	crate.position = pos
 	_world_node.add_child(crate)
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.3, 0.21, 0.12)
-	wood.roughness = 1.0
+	var wood := _get_or_create_material(&"crate_wood", Color(0.3, 0.21, 0.12))
 	var m := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.9, 0.9, 0.9)

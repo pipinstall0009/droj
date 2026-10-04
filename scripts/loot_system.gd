@@ -70,10 +70,9 @@ func _pickup_item(item: LootItem) -> void:
 	
 	match item.loot_type:
 		LootType.HEALTH_POTION:
-			if _player_ref != null and _player_ref.alive:
-				_player_ref.hp = minf(_player_ref.hp + 30.0, _player_ref.MAX_HP)
-				EventBus.player_hp_changed.emit(_player_ref.hp, _player_ref.MAX_HP)
-				BugTracker.step("Health potion picked up. HP: %.0f/%.0f." % [_player_ref.hp, _player_ref.MAX_HP])
+			if is_instance_valid(_player_ref) and _player_ref.has_method("heal"):
+				_player_ref.heal(30.0)
+				BugTracker.step("Health potion picked up. HP: %.0f/%.0f." % [_player_ref.get_player_hp(), _player_ref.get_player_max_hp()])
 		
 		LootType.COIN:
 			if EventBus != null:
