@@ -73,7 +73,7 @@ func _ready() -> void:
 	# Диагностический авто-тест смерти (ТОЛЬКО по флагу --auto-die-test):
 	# headless-прогон доводит игру до GAME_OVER, чтобы однократный аудит
 	# графического конвейера BugTracker снял полный дамп UI-иерархии.
-	if OS.get_cmdline_user_args().has("--auto-die-test"):
+	if OS.is_debug_build() and OS.get_cmdline_user_args().has("--auto-die-test"):
 		BugTracker.step("[AI-DIAGNOSTICS]: auto-die-test armed (player will die in 1.2 s).")
 		get_tree().create_timer(1.2).timeout.connect(func() -> void:
 			if is_instance_valid(player) and player.alive:
@@ -90,14 +90,14 @@ func _ready() -> void:
 		EventBus.camera_impulse_requested.connect(_on_camera_impulse)
 
 	# Debug state — отладочная информация.
-	if debug_mode:
+	if debug_mode and OS.is_debug_build():
 		debug_state()
 
 	is_world_ready = true
 
 
 func debug_state() -> void:
-	if not debug_mode:
+	if not debug_mode or not OS.is_debug_build():
 		return
 	print("=== WORLD STATE ===")
 	print("World ready: ", is_world_ready)

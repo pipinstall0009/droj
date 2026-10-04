@@ -63,6 +63,9 @@ const MAGNET_RADIUS := 4.0
 
 const MAX_HP := 150.0
 
+# Уникальный ID для каждой атаки (защита от двойного урона).
+static var _attack_id_counter: int = 0
+
 var hp := MAX_HP
 var alive := true
 var state: State = State.IDLE
@@ -410,6 +413,9 @@ func _resolve_hits() -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var hit_any := false
+	# Генерируем уникальный ID для этой атаки.
+	var this_attack_id: int = _attack_id_counter
+	_attack_id_counter += 1
 	for node in get_tree().get_nodes_in_group("enemies"):
 		var enemy := node as Enemy
 		if enemy == null or not enemy.alive:
@@ -421,7 +427,12 @@ func _resolve_hits() -> void:
 			continue
 		if dist > 0.01 and forward.angle_to(to_enemy / dist) > ATTACK_HALF_ANGLE:
 			continue
-		enemy.take_damage(BASE_DAMAGE[combo_step - 1], global_position, float(combo_step))
+		enemy.take_damage(
+			BASE_DAMAGE[combo_step - 1],
+			global_position,
+			float(combo_step),
+			this_attack_id
+		)
 		attacked.emit(enemy)
 		EventBus.camera_impulse_requested.emit(forward, 0.4)
 		# Событийно-ориентированный импакт: шина сама раздаёт Hit-Stop

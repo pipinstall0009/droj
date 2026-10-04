@@ -22,6 +22,7 @@ var staggered_until := 0.0
 var wander_target := Vector3.ZERO
 var wander_timer := 0.0
 var target: Node3D = null
+var _last_attack_id: int = -1
 
 var _mesh_root: Node3D
 var _eye_l: MeshInstance3D
@@ -187,9 +188,21 @@ func _do_attack(player: Node) -> void:
 
 
 ## Урон от меча игрока. combo_multiplier — множитель от ступени комбо.
-func take_damage(amount: float, from_pos: Vector3, combo_multiplier: float = 1.0) -> void:
+## attack_id — уникальный ID атаки для защиты от двойного нанесения урона.
+func take_damage(
+	amount: float,
+	from_pos: Vector3,
+	combo_multiplier: float = 1.0,
+	attack_id: int = -1
+) -> void:
 	if not alive:
 		return
+
+	# Защита от двойного хита одной атакой.
+	if attack_id >= 0 and attack_id == _last_attack_id:
+		return
+	_last_attack_id = attack_id
+
 	hp -= amount * combo_multiplier
 	health_changed.emit(hp, MAX_HP)
 	EventBus.enemy_damaged.emit(self, hp, MAX_HP)
