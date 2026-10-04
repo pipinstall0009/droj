@@ -101,7 +101,11 @@ func _initialize_ui_nodes() -> void:
 		Vector2(266, 32)
 	)
 	hp_lag_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	# set_anchors_preset сбрасывает offsets и пересчитывает размер по
+	# минимальному, поэтому размер и позицию задаём ПОСЛЕ него — иначе полоса
+	# снова расползётся по минимальному размеру текстуры.
 	hp_lag_bar.position = Vector2(13, 11)
+	hp_lag_bar.size = Vector2(266, 32)
 	hp_lag_bar.max_value = 100.0
 	hp_lag_bar.value = 100.0
 	root.add_child(hp_lag_bar)
@@ -114,6 +118,7 @@ func _initialize_ui_nodes() -> void:
 	)
 	player_hp_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	player_hp_bar.position = Vector2(16, 14)
+	player_hp_bar.size = Vector2(260, 26)
 	player_hp_bar.max_value = 100.0
 	player_hp_bar.value = 100.0
 	root.add_child(player_hp_bar)
@@ -468,6 +473,29 @@ func _process(delta: float) -> void:
 
 func _make_tbar(under: Texture2D, progress: Texture2D, over: Texture2D, size: Vector2) -> TextureProgressBar:
 	var bar := TextureProgressBar.new()
+
+	# КРИТИЧНО. Текстуры HUD генерируются в полном разрешении 2048x2048.
+	# У TextureProgressBar по умолчанию nine_patch_stretch = false, и тогда
+	# минимальный размер узла РАВЕН размеру текстуры (2048x2048).
+	# custom_minimum_size не может его уменьшить: итоговый размер считается как
+	# max(custom_minimum_size, get_combined_minimum_size()). В итоге полоса
+	# раздувалась на весь экран: красная заливка урона закрывала весь мир, а при
+	# получении урона value уменьшался — красная часть сжималась, и сквозь неё
+	# проступала серая текстура подложки. Ровно тот симптом, что описан.
+	# nine_patch_stretch + поля маржина делают минимальный размер узла равным
+	# сумме полей, а не 2048 — и полоса наконец занимает свою реальную область.
+	bar.nine_patch_stretch = true
+	bar.stretch_margin_left = 18
+	bar.stretch_margin_right = 18
+	# Вертикальные поля должны быть меньше высоты самой полосы, иначе
+	# get_combined_minimum_size() по высоте превысит заданный размер и узел
+	# расширится (360x20 -> 360x24 у босс-бара).
+	bar.stretch_margin_top = 8
+	bar.stretch_margin_bottom = 8
+	# Смещение заливки: иначе при неполном HP кровь рисуется со сдвигом
+	# относительно серой подложки.
+	bar.texture_progress_offset = Vector2.ZERO
+
 	bar.custom_minimum_size = size
 	bar.size = size
 	# ВНИМАНИЕ: у TextureProgressBar НЕТ свойства show_percentage (оно есть только
@@ -476,6 +504,10 @@ func _make_tbar(under: Texture2D, progress: Texture2D, over: Texture2D, size: Ve
 	bar.texture_progress = progress
 	bar.texture_over = over
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	if OS.is_debug_build():
+		print("[UI] TextureProgressBar создан, запрошенный размер: ", size,
+			", min_size узла: ", bar.get_combined_minimum_size())
 	return bar
 
 
