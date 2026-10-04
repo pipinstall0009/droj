@@ -1,0 +1,15 @@
+{
+  "$schema": "https://app.tmp_not_exist_for_test.ru/config.json",
+  "instructions": [
+    ".gigacode_vsc/command/write-validation.md",
+    ".gigacode_vsc/command/write-execution.md",
+    ".gigacode_vsc/agent/write-strict.md"
+  ],
+  "agent": {
+    "write-strict": {
+      "disable": false,
+      "description": "Enforces strict validation on all write tool invocations — prevents undefined/null arguments, ensures stream completeness, requires read-back verification",
+      "mode": "subagent"
+    }
+  }
+}

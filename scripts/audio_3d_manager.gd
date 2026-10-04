@@ -1,0 +1,202 @@
+## ============================================================================
+## 3D AUDIO MANAGER — Атмосферный звук для «Ведьмак 90»
+## CLASS: Audio3DManager (Global Static Class Utility)
+## ENGINE VERSION: Godot 4.x (AudioStreamPlayer3D + AudioBus)
+## ============================================================================
+## Управляет всеми 3D-звуками игры: шаги, атаки, окружение, враги.
+## Использует AudioStreamPlayer3D для пространственного позиционирования.
+## AudioBus для эффектов: Master, SFX, Music, Ambience.
+
+const AUDIO_BUS_SFX := "SFX"
+const AUDIO_BUS_MUSIC := "Music"
+const AUDIO_BUS_AMBIENCE := "Ambience"
+
+# --- Звуковые ресурсы (загружаются лениво).
+var _step_sounds: Array[AudioStream] = []
+var _attack_sounds: Array[AudioStream] = []
+var _hit_sounds: Array[AudioStream] = []
+var _enemy_death_sounds: Array[AudioStream] = []
+var _ambient_streams: Array[AudioStream] = []
+
+# --- Кэши Player3D для шагов и окружения.
+var _step_players: Dictionary = {}  # player_id -> AudioStreamPlayer3D
+var _ambient_player: AudioStreamPlayer3D
+var _music_player: AudioStreamPlayer
+
+# --- Лейаут шагов (коoldown между шагами).
+const STEP_COOLDOWN := 0.35
+var _last_step_time := 0.0
+
+
+# ------------------------------------------------------------------ INIT
+
+func _ready() -> void:
+	# Создаём AudioBus если нет.
+	_create_audio_buses()
+	
+	# Создаём фоновый 3D-аудио (ветер, ночь).
+	_ambient_player = AudioStreamPlayer3D.new()
+	_ambient_player.name = "Ambience3D"
+	_ambient_player.bus = AUDIO_BUS_AMBIENCE
+	_ambient_player.volume_db = -12.0
+	_ambient_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_ambient_player)
+	
+	# Создаём музыкальный 2D-плеер.
+	_music_player = AudioStreamPlayer.new()
+	_music_player.name = "Music2D"
+	_music_player.bus = AUDIO_BUS_MUSIC
+	_music_player.volume_db = -6.0
+	_music_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_music_player)
+	
+	BugTracker.step("Audio3DManager ready. Buses: SFX/Music/Ambience.")
+
+
+func _create_audio_buses() -> void:
+	var bus_index := AudioServer.get_bus_index(AUDIO_BUS_SFX)
+	if bus_index < 0:
+		AudioServer.add_bus(AudioServer.get_bus_count())
+		AudioServer.set_bus_name(AudioServer.get_bus_count() - 1, AUDIO_BUS_SFX)
+	
+	bus_index = AudioServer.get_bus_index(AUDIO_BUS_MUSIC)
+	if bus_index < 0:
+		AudioServer.add_bus(AudioServer.get_bus_count())
+		AudioServer.set_bus_name(AudioServer.get_bus_count() - 1, AUDIO_BUS_MUSIC)
+	
+	bus_index = AudioServer.get_bus_index(AUDIO_BUS_AMBIENCE)
+	if bus_index < 0:
+		AudioServer.add_bus(AudioServer.get_bus_count())
+		AudioServer.set_bus_name(AudioServer.get_bus_count() - 1, AUDIO_BUS_AMBIENCE)
+
+
+# ------------------------------------------------------------------ PLAYERS
+
+## Воспроизвести 3D-звук в точке (атака, удар, смерть).
+static func play_3d_sound(position: Vector3, stream: AudioStream, range: float = 8.0, volume: float = -6.0) -> void:
+	var player := AudioStreamPlayer3D.new()
+	player.stream = stream
+	player.position = position
+	player.bus = AUDIO_BUS_SFX
+	player.volume_db = volume
+	player.one_shot = true
+	player.max_distance = range
+	
+	var scene_tree := Engine.get_main_loop() as SceneTree
+	if scene_tree and is_instance_valid(scene_tree.current_scene):
+		scene_tree.current_scene.add_child(player)
+		player.play()
+		
+		# Удалить после завершения.
+		var lifetime := _estimate_duration(stream) + 0.5
+		player.timeout.connect(func() -> void:
+			if is_instance_valid(player):
+				player.queue_free()
+		)
+		# Таймаут на случай если timeout не сработал.
+		player.get_tree().create_timer(lifetime).timeout.connect(func() -> void:
+			if is_instance_valid(player):
+				player.queue_free()
+		)
+
+
+func _estimate_duration(stream: AudioStream) -> float:
+	if stream is AudioStreamWAV:
+		return stream.mix_rate / stream.frequency if stream.frequency > 0 else 1.0
+	return 2.0  # fallback
+
+
+## Воспроизвести звук шагов игрока.
+func play_step(position: Vector3, delta: float) -> void:
+	if _step_sounds.is_empty():
+		return
+	_last_step_time += delta
+	if _last_step_time < STEP_COOLDOWN:
+		return
+	_last_step_time = 0.0
+	
+	var idx := randi() % _step_sounds.size()
+	play_3d_sound(position, _step_sounds[idx], range=4.0, volume=-10.0)
+
+
+## Воспроизвести звук атаки.
+func play_attack(position: Vector3) -> void:
+	if _attack_sounds.is_empty():
+		return
+	var idx := randi() % _attack_sounds.size()
+	play_3d_sound(position, _attack_sounds[idx], range=6.0, volume=-8.0)
+
+
+## Воспроизвести звук попадания.
+func play_hit(position: Vector3) -> void:
+	if _hit_sounds.is_empty():
+		return
+	var idx := randi() % _hit_sounds.size()
+	play_3d_sound(position, _hit_sounds[idx], range=5.0, volume=-6.0)
+
+
+## Воспроизвести звук смерти врага.
+func play_enemy_death(position: Vector3) -> void:
+	if _enemy_death_sounds.is_empty():
+		return
+	var idx := randi() % _enemy_death_sounds.size()
+	play_3d_sound(position, _enemy_death_sounds[idx], range=12.0, volume=-4.0)
+
+
+## Установить фоновую атмосферу.
+func set_ambience(stream: AudioStream) -> void:
+	if is_instance_valid(_ambient_player):
+		_ambient_player.stream = stream
+		_ambient_player.play()
+
+
+## Установить музыку.
+func set_music(stream: AudioStream) -> void:
+	if is_instance_valid(_music_player):
+		_music_player.stream = stream
+		_music_player.play()
+
+
+## Загрузить звуковые файлы из папки assets/sounds/.
+func load_audio_assets() -> void:
+	var base_dir := "res://assets/sounds/"
+	if not DirAccess.dir_exists_absolute(base_dir):
+		BugTracker.step("Audio directory not found: %s" % base_dir)
+		return
+	
+	var dir := DirAccess.open(base_dir)
+	if dir == null:
+		return
+	
+	dir.list_dir_begin()
+	var file_name := dir.get_next()
+	while file_name != "":
+		var full_path := base_dir + file_name
+		var lower := file_name.to_lower()
+		
+		if lower.ends_with(".wav") or lower.ends_with(".ogg"):
+			var stream: AudioStream = load(full_path)
+			if stream == null:
+				file_name = dir.get_next()
+				continue
+			
+			if "step" in lower or "foot" in lower:
+				_step_sounds.append(stream)
+			elif "attack" in lower or "swing" in lower or "slash" in lower:
+				_attack_sounds.append(stream)
+			elif "hit" in lower or "impact" in lower:
+				_hit_sounds.append(stream)
+			elif "death" in lower or "die" in lower or "destroy" in lower:
+				_enemy_death_sounds.append(stream)
+			elif "ambient" in lower or "wind" in lower or "night" in lower:
+				_ambient_streams.append(stream)
+		
+		file_name = dir.get_next()
+	
+	if not _ambient_streams.is_empty():
+		set_ambience(_ambient_streams[0])
+	
+	BugTracker.step("Audio assets loaded. Steps: %d, Attacks: %d, Hits: %d, Deaths: %d, Ambient: %d." % [
+		_step_sounds.size(), _attack_sounds.size(), _hit_sounds.size(),
+		_enemy_death_sounds.size(), _ambient_streams.size()
+	])

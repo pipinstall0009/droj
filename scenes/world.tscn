@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3 uid="uid://d9x8f2k"]
+
+[ext_resource type="Script" path="res://scripts/world.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/ui_director.gd" id="2_ui"]
+
+[node name="World3D" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="Actors" type="Node3D" parent="."]
+
+[node name="UI" type="CanvasLayer" parent="."]
+script = ExtResource("2_ui")

@@ -1,0 +1,14 @@
+# Editor cache and generated files
+.godot/
+.import/
+
+# Export settings (contains paths that may be machine-specific)
+export.cfg
+export_presets.cfg
+
+# Temporary files
+*.tmp
+*.log
+
+# Build output
+builds/
