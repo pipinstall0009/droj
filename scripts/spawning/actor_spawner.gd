@@ -1,0 +1,41 @@
+extends Node
+## «ВЕДМАК 90» — actor_spawner.gd: создаёт игрока и роботов-врагов в контейнере
+## $Actors. Отвечает ТОЛЬКО за спавн актёров; землю/UI/бой/баланс не трогает.
+## Игрок возвращается оркестратору, враги возвращаются массивом (их сигналы
+## смерти подключает world.gd, где живёт боевая логика).
+
+var _actors_root: Node3D
+var _total_enemies: int = 8
+
+
+## Передаём корень актёров ($Actors) и количество врагов.
+func initialize(actors_root: Node3D, total_enemies: int) -> void:
+	_actors_root = actors_root
+	_total_enemies = total_enemies
+
+
+## Создаёт игрока и возвращает ссылку на него (оркестратор сам подхватит камеру и UI).
+func spawn_player() -> AdvancedPlayerController:
+	var player := AdvancedPlayerController.new()
+	player.name = "Player"
+	# Фикс проваливания: спавним на 0.5 м выше плоскости коллизии пола.
+	player.position = Vector3(0.0, 0.5, 0.0)
+	_actors_root.add_child(player)
+	return player
+
+
+## Создаёт всех врагов и возвращает их массив. Сигнал died подключает world.gd,
+## чтобы не привязывать спавнер к боевой логике уровня.
+func spawn_enemies() -> Array[Enemy]:
+	var spots := [
+		Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
+		Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
+	]
+	var spawned: Array[Enemy] = []
+	for i in range(_total_enemies):
+		var e := Enemy.new()
+		e.name = "Enemy%d" % (i + 1)
+		e.position = spots[i]
+		_actors_root.add_child(e)
+		spawned.append(e)
+	return spawned
