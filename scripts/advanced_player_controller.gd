@@ -14,6 +14,7 @@ extends CharacterBody3D
 const InputBuffer := preload("res://scripts/player/input_buffer.gd")
 const PlayerCombatController := preload("res://scripts/player/player_combat_controller.gd")
 const PlayerStateMachine := preload("res://scripts/player/player_state_machine.gd")
+const PlayerMovementController := preload("res://scripts/player/player_movement_controller.gd")
 
 signal died
 signal hp_changed(current: float, max_value: float)
@@ -22,17 +23,7 @@ signal attacked(enemy: Node)
 signal dash_started(direction: Vector3)
 signal camera_impulse(direction: Vector3, strength: float)
 
-# --- Движение.
-const MOVE_SPEED := 6.5
-const GRAVITY := 22.0
-# Wall Slide + Snappy Friction: плавное ускорение, жёсткое торможение и
-# тангенциальное скольжение вдоль стен вместо залипания.
-const ACCELERATION_GROUND: float = 14.0
-const FRICTION_GROUND: float = 16.0
-const WALL_SLIDE_FACTOR: float = 0.92
-
 # --- Рывок (Fluid Dash).
-const DASH_SPEED := 14.0
 const DASH_DURATION := 0.22
 const DASH_COOLDOWN := 0.5
 const DASH_IFRAMES := 0.35
@@ -75,6 +66,8 @@ var _input_buffer: InputBuffer
 var _combat: PlayerCombatController
 ## FSM — хранит состояние и переходы (компонент).
 var _fsm: PlayerStateMachine
+## Контроллер движения — расчёт направления и скорости (компонент).
+var _movement: PlayerMovementController
 
 
 func _ready() -> void:
@@ -84,6 +77,7 @@ func _ready() -> void:
 	_input_buffer = InputBuffer.new()
 	_fsm = PlayerStateMachine.new()
 	_fsm.state_changed.connect(_on_fsm_state_changed)
+	_movement = PlayerMovementController.new()
 	_build_body()
 	_build_camera()
 	# Боевой контроллер — после построения модели (нужны _mesh_root/_sword).
@@ -453,7 +447,7 @@ func _start_dash() -> void:
 
 func _update_movement(delta: float) -> void:
 	_moving = false
-	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var input_dir := _movement.get_input_dir()
 
 	match _fsm.get_state():
 		PlayerStateMachine.State.IDLE:
@@ -466,47 +460,24 @@ func _update_movement(delta: float) -> void:
 	# Twin-Stick: WASD относительно МИРОВОЙ камеры (только yaw, без тангажа).
 	var cam := get_viewport().get_camera_3d()
 	var cam_basis := cam.global_transform.basis if cam != null else global_transform.basis
-	var forward := -cam_basis.z
-	forward.y = 0.0
-	forward = forward.normalized()
-	var right := cam_basis.x
-	right.y = 0.0
-	right = right.normalized()
+	var wish := _movement.compute_wish(input_dir, cam_basis)
 
-	match _fsm.get_state():
-		PlayerStateMachine.State.IDLE, PlayerStateMachine.State.MOVE:
-			# Snappy Friction: плавное ускорение move_toward + жёсткий стоп
-			# при отпускании клавиш (детерминированная физика, без инерции).
-			if input_dir != Vector2.ZERO:
-				_moving = true
-				# -input_dir.y: в Godot y=-1 это "вверх" (W) — инвертируем в "вперёд".
-				var wish := (right * input_dir.x + forward * -input_dir.y).normalized()
-				velocity.x = move_toward(velocity.x, wish.x * MOVE_SPEED, ACCELERATION_GROUND * delta)
-				velocity.z = move_toward(velocity.z, wish.z * MOVE_SPEED, ACCELERATION_GROUND * delta)
-			else:
-				velocity.x = move_toward(velocity.x, 0.0, FRICTION_GROUND * delta)
-				velocity.z = move_toward(velocity.z, 0.0, FRICTION_GROUND * delta)
-		PlayerStateMachine.State.ATTACK:
-			# Anticipation: движение сильно замедлено (инерция замаха); Active/Recovery — стоя.
-			var factor := 0.35 if _combat.get_attack_phase() == "anticipation" else 0.0
-			if input_dir != Vector2.ZERO:
-				var wish := (right * input_dir.x + forward * -input_dir.y).normalized()
-				velocity.x = move_toward(velocity.x, wish.x * MOVE_SPEED * factor, ACCELERATION_GROUND * delta)
-				velocity.z = move_toward(velocity.z, wish.z * MOVE_SPEED * factor, ACCELERATION_GROUND * delta)
-			else:
-				velocity.x = move_toward(velocity.x, 0.0, FRICTION_GROUND * 2.0 * delta)
-				velocity.z = move_toward(velocity.z, 0.0, FRICTION_GROUND * 2.0 * delta)
-		PlayerStateMachine.State.DASH:
-			velocity.x = _dash_dir.x * DASH_SPEED
-			velocity.z = _dash_dir.z * DASH_SPEED
-		PlayerStateMachine.State.STUN:
-			velocity.x = move_toward(velocity.x, 0.0, MOVE_SPEED * 10.0 * delta)
-			velocity.z = move_toward(velocity.z, 0.0, MOVE_SPEED * 10.0 * delta)
-		PlayerStateMachine.State.DEAD:
-			velocity.x = 0.0
-			velocity.z = 0.0
+	velocity = _movement.apply_state_velocity(
+		delta,
+		_fsm.get_state(),
+		velocity,
+		wish,
+		input_dir,
+		_combat.get_attack_phase(),
+		_dash_dir
+	)
 
-	velocity.y -= GRAVITY * delta
+	# _moving=true только при фактическом шаге (IDLE/MOVE + ввод) — как раньше.
+	if input_dir != Vector2.ZERO \
+		and (_fsm.get_state() == PlayerStateMachine.State.IDLE or _fsm.get_state() == PlayerStateMachine.State.MOVE):
+		_moving = true
+
+	velocity.y -= _movement.get_gravity() * delta
 	move_and_slide()
 
 	# Wall Slide: после столкновения гасим нормальную компоненту скорости и
@@ -517,7 +488,7 @@ func _update_movement(delta: float) -> void:
 		wall_normal.y = 0.0
 		wall_normal = wall_normal.normalized()
 		if wall_normal.length() > 0.01:
-			velocity = (velocity - wall_normal * velocity.dot(wall_normal)) * WALL_SLIDE_FACTOR
+			velocity = (velocity - wall_normal * velocity.dot(wall_normal)) * _movement.get_wall_slide_factor()
 
 
 # ------------------------------------------------------------------ урон и смерть
