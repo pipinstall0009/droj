@@ -36,13 +36,19 @@ func _physics_process(delta: float) -> void:
 	if _player_ref == null or not _player_ref.alive:
 		return
 	
-	for item in _loot_items:
-		if item.collected:
+	# Идём по массиву с конца: подбор удаляет элемент, и при обходе
+	# с начала индексы бы сдвинулись и мы пропустили бы предметы.
+	for i in range(_loot_items.size() - 1, -1, -1):
+		var item := _loot_items[i]
+		# Страховка: предмет мог быть удалён извне (смерть игрока, сброс уровня).
+		if not is_instance_valid(item) or item.collected:
+			_loot_items.remove_at(i)
 			continue
-		
+
 		var dist := (item.global_position - _player_ref.global_position).length()
 		if dist < PICKUP_RADIUS:
 			_pickup_item(item)
+			_loot_items.remove_at(i)
 
 
 ## Спавнить лут в позиции.
@@ -85,7 +91,8 @@ func _pickup_item(item: LootItem) -> void:
 func _on_player_died() -> void:
 	# Очистить весь лут.
 	for item in _loot_items:
-		item.queue_free()
+		if is_instance_valid(item):
+			item.queue_free()
 	_loot_items.clear()
 	BugTracker.step("Player died. All loot cleared.")
 
@@ -115,13 +122,13 @@ class LootItem extends Node3D:
 				var sphere := SphereMesh.new()
 				sphere.radius = 0.2
 				sphere.height = 0.4
-				var mat := StandardMaterial3D.new()
-				mat.albedo_color = Color(1.0, 0.2, 0.15)
-				mat.emission_enabled = true
-				mat.emission = Color(1.0, 0.2, 0.15)
-				mat.emission_energy_multiplier = 2.0
+				var mat_potion := StandardMaterial3D.new()
+				mat_potion.albedo_color = Color(1.0, 0.2, 0.15)
+				mat_potion.emission_enabled = true
+				mat_potion.emission = Color(1.0, 0.2, 0.15)
+				mat_potion.emission_energy_multiplier = 2.0
 				_mesh.mesh = sphere
-				_mesh.material = mat
+				sphere.material = mat_potion
 			
 			LootType.COIN:
 				# Золотой диск.
@@ -129,24 +136,24 @@ class LootItem extends Node3D:
 				disc.top_radius = 0.15
 				disc.height = 0.05
 				disc.radial_segments = 12
-				var mat := StandardMaterial3D.new()
-				mat.albedo_color = Color(1.0, 0.85, 0.2)
-				mat.metallic = 0.9
-				mat.roughness = 0.2
+				var mat_coin := StandardMaterial3D.new()
+				mat_coin.albedo_color = Color(1.0, 0.85, 0.2)
+				mat_coin.metallic = 0.9
+				mat_coin.roughness = 0.2
 				_mesh.mesh = disc
-				_mesh.material = mat
+				disc.material = mat_coin
 			
 			LootType.GEM:
 				# Зелёный кристалл.
 				var crystal := PrismMesh.new()
 				crystal.size = Vector3(0.25, 0.35, 0.25)
-				var mat := StandardMaterial3D.new()
-				mat.albedo_color = Color(0.2, 1.0, 0.4)
-				mat.emission_enabled = true
-				mat.emission = Color(0.2, 1.0, 0.4)
-				mat.emission_energy_multiplier = 3.0
+				var mat_gem := StandardMaterial3D.new()
+				mat_gem.albedo_color = Color(0.2, 1.0, 0.4)
+				mat_gem.emission_enabled = true
+				mat_gem.emission = Color(0.2, 1.0, 0.4)
+				mat_gem.emission_energy_multiplier = 3.0
 				_mesh.mesh = crystal
-				_mesh.material = mat
+				crystal.material = mat_gem
 		
 		_mesh.position.y = 0.3
 		add_child(_mesh)
