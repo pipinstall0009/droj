@@ -13,6 +13,7 @@ extends CharacterBody3D
 
 const InputBuffer := preload("res://scripts/player/input_buffer.gd")
 const PlayerCombatController := preload("res://scripts/player/player_combat_controller.gd")
+const PlayerStateMachine := preload("res://scripts/player/player_state_machine.gd")
 
 signal died
 signal hp_changed(current: float, max_value: float)
@@ -20,8 +21,6 @@ signal rhythm_event(state: String, combo_step: int)
 signal attacked(enemy: Node)
 signal dash_started(direction: Vector3)
 signal camera_impulse(direction: Vector3, strength: float)
-
-enum State { IDLE, MOVE, ATTACK, DASH, STUN, DEAD }
 
 # --- Движение.
 const MOVE_SPEED := 6.5
@@ -45,7 +44,6 @@ const POST_HIT_IFRAMES := 0.5
 # --- Mouse-Look (управление как в шутере).
 const AIM_LERP := 14.0
 
-# --- Mouse-Look (управление как в шутере).
 const MOUSE_SENSITIVITY := 0.0022              # чувствительность поворота камеры
 const CAMERA_PITCH_DOWN_LIMIT := deg_to_rad(-70.0)  # как низко можно смотреть вниз
 const CAMERA_PITCH_UP_LIMIT := deg_to_rad(25.0)     # как высоко можно поднять взгляд
@@ -54,7 +52,6 @@ const MAX_HP := 150.0
 
 var hp := MAX_HP
 var alive := true
-var state: State = State.IDLE
 var dash_cd := 0.0
 
 var _mesh_root: Node3D = null
@@ -76,6 +73,8 @@ var _hurt_flash := 0.0
 var _input_buffer: InputBuffer
 ## Боевой контроллер (combo/фазы/hit detection) — компонент.
 var _combat: PlayerCombatController
+## FSM — хранит состояние и переходы (компонент).
+var _fsm: PlayerStateMachine
 
 
 func _ready() -> void:
@@ -83,6 +82,8 @@ func _ready() -> void:
 	# Шутер-режим: курсор скрыт и захвачен, обзор — мышью.
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	_input_buffer = InputBuffer.new()
+	_fsm = PlayerStateMachine.new()
+	_fsm.state_changed.connect(_on_fsm_state_changed)
 	_build_body()
 	_build_camera()
 	# Боевой контроллер — после построения модели (нужны _mesh_root/_sword).
@@ -249,7 +250,7 @@ func _physics_process(delta: float) -> void:
 
 	# Интерполируем вращение строго в физическом шаге (60 Гц): коллизии и
 	# хитбоксы атак (_resolve_hits) рассчитываются детерминированно.
-	if GameStateManager.is_gameplay_active() and state != State.DEAD:
+	if GameStateManager.is_gameplay_active() and _fsm.get_state() != PlayerStateMachine.State.DEAD:
 		# Mouse-Look: корпус героя следует за взглядом камеры (rig.rotation.y),
 		# который вращает мышь. Камера всегда остаётся за спиной.
 		_mesh_root.rotation.y = lerp_angle(_mesh_root.rotation.y, _rig.rotation.y, delta * AIM_LERP)
@@ -264,7 +265,7 @@ func _physics_process(delta: float) -> void:
 func _update_animation() -> void:
 	if _anim == null or not _anim.has_method(&"update_animation"):
 		return
-	var attacking: bool = state == State.ATTACK
+	var attacking: bool = _fsm.get_state() == PlayerStateMachine.State.ATTACK
 	_anim.update_animation(velocity, attacking, _rig.rotation.y)
 
 
@@ -322,14 +323,14 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ FSM
 
 func _update_state(delta: float) -> void:
-	match state:
-		State.IDLE, State.MOVE:
+	match _fsm.get_state():
+		PlayerStateMachine.State.IDLE, PlayerStateMachine.State.MOVE:
 			var cmd := _input_buffer.consume_command()
 			if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 				_start_dash()
 			elif cmd == InputBuffer.COMMAND_ATTACK and _combat.can_attack():
 				_start_attack()
-		State.ATTACK:
+		PlayerStateMachine.State.ATTACK:
 			var cmd := _input_buffer.consume_command()
 			_combat.decrement_attack_timer(delta)
 			match _combat.get_attack_phase():
@@ -360,35 +361,37 @@ func _update_state(delta: float) -> void:
 					elif _combat.get_attack_timer() <= 0.0:
 						# Recovery завершился без клика — серия сбрасывается.
 						_combat.reset_combo()
-						_set_state(State.IDLE)
+						_fsm.set_state(PlayerStateMachine.State.IDLE)
 						rhythm_event.emit("idle", 0)
 						EventBus.player_rhythm_triggered.emit("idle", 0)
-		State.DASH:
+		PlayerStateMachine.State.DASH:
 			_dash_timer -= delta
 			if _dash_timer <= 0.0:
 				collision_mask = 1 | ENEMY_COLLISION_LAYER
-				_set_state(State.IDLE)
-		State.STUN:
+				_fsm.set_state(PlayerStateMachine.State.IDLE)
+		PlayerStateMachine.State.STUN:
 			_stun_timer -= delta
 			if _stun_timer <= 0.0:
-				_set_state(State.IDLE)
-		State.DEAD:
+				_fsm.set_state(PlayerStateMachine.State.IDLE)
+		PlayerStateMachine.State.DEAD:
 			pass
 
 
-func _set_state(new_state: State) -> void:
-	if state == new_state:
-		return
-	var old_name: String = State.keys()[state]
-	state = new_state
-	BugTracker.step("Player FSM: %s -> %s." % [old_name, State.keys()[state]])
+## Совместимая обёртка перехода состояния — делегирует в FSM.
+func _set_state(new_state: PlayerStateMachine.State) -> void:
+	_fsm.set_state(new_state)
+
+
+## Логирование переходов FSM (подключено к _fsm.state_changed в _ready).
+func _on_fsm_state_changed(from_state: PlayerStateMachine.State, to_state: PlayerStateMachine.State) -> void:
+	BugTracker.step("Player FSM: %s -> %s." % [PlayerStateMachine.State.keys()[from_state], PlayerStateMachine.State.keys()[to_state]])
 
 
 # ------------------------------------------------------------------ атака (ритм-комбо, фазы)
 
 func _start_attack() -> void:
 	_combat.start_attack()
-	_set_state(State.ATTACK)
+	_fsm.set_state(PlayerStateMachine.State.ATTACK)
 	rhythm_event.emit("windup", _combat.get_combo_step())
 	EventBus.player_rhythm_triggered.emit("windup", _combat.get_combo_step())
 	BugTracker.step("Player launched attack. Combo step: %d." % _combat.get_combo_step())
@@ -434,7 +437,7 @@ func _start_dash() -> void:
 		wish = -_mesh_root.global_transform.basis.z
 	wish = wish.normalized()
 
-	_set_state(State.DASH)
+	_fsm.set_state(PlayerStateMachine.State.DASH)
 	_dash_dir = wish
 	_dash_timer = DASH_DURATION
 	dash_cd = DASH_COOLDOWN
@@ -452,13 +455,13 @@ func _update_movement(delta: float) -> void:
 	_moving = false
 	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
-	match state:
-		State.IDLE:
+	match _fsm.get_state():
+		PlayerStateMachine.State.IDLE:
 			if input_dir != Vector2.ZERO:
-				_set_state(State.MOVE)
-		State.MOVE:
+				_fsm.set_state(PlayerStateMachine.State.MOVE)
+		PlayerStateMachine.State.MOVE:
 			if input_dir == Vector2.ZERO:
-				_set_state(State.IDLE)
+				_fsm.set_state(PlayerStateMachine.State.IDLE)
 
 	# Twin-Stick: WASD относительно МИРОВОЙ камеры (только yaw, без тангажа).
 	var cam := get_viewport().get_camera_3d()
@@ -470,8 +473,8 @@ func _update_movement(delta: float) -> void:
 	right.y = 0.0
 	right = right.normalized()
 
-	match state:
-		State.IDLE, State.MOVE:
+	match _fsm.get_state():
+		PlayerStateMachine.State.IDLE, PlayerStateMachine.State.MOVE:
 			# Snappy Friction: плавное ускорение move_toward + жёсткий стоп
 			# при отпускании клавиш (детерминированная физика, без инерции).
 			if input_dir != Vector2.ZERO:
@@ -483,7 +486,7 @@ func _update_movement(delta: float) -> void:
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, FRICTION_GROUND * delta)
 				velocity.z = move_toward(velocity.z, 0.0, FRICTION_GROUND * delta)
-		State.ATTACK:
+		PlayerStateMachine.State.ATTACK:
 			# Anticipation: движение сильно замедлено (инерция замаха); Active/Recovery — стоя.
 			var factor := 0.35 if _combat.get_attack_phase() == "anticipation" else 0.0
 			if input_dir != Vector2.ZERO:
@@ -493,13 +496,13 @@ func _update_movement(delta: float) -> void:
 			else:
 				velocity.x = move_toward(velocity.x, 0.0, FRICTION_GROUND * 2.0 * delta)
 				velocity.z = move_toward(velocity.z, 0.0, FRICTION_GROUND * 2.0 * delta)
-		State.DASH:
+		PlayerStateMachine.State.DASH:
 			velocity.x = _dash_dir.x * DASH_SPEED
 			velocity.z = _dash_dir.z * DASH_SPEED
-		State.STUN:
+		PlayerStateMachine.State.STUN:
 			velocity.x = move_toward(velocity.x, 0.0, MOVE_SPEED * 10.0 * delta)
 			velocity.z = move_toward(velocity.z, 0.0, MOVE_SPEED * 10.0 * delta)
-		State.DEAD:
+		PlayerStateMachine.State.DEAD:
 			velocity.x = 0.0
 			velocity.z = 0.0
 
@@ -534,7 +537,7 @@ func take_damage(amount: float) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		alive = false
-		_set_state(State.DEAD)
+		_fsm.set_state(PlayerStateMachine.State.DEAD)
 		var tw := create_tween()
 		tw.tween_property(_mesh_root, "rotation:x", PI / 2.0, 0.5)
 		tw.parallel().tween_property(_mesh_root, "position:y", -0.4, 0.5)
@@ -543,7 +546,7 @@ func take_damage(amount: float) -> void:
 		EventBus.player_died.emit()
 	else:
 		# STUN: короткий откат (0.18 c), не дающий врагу запереть игрока.
-		_set_state(State.STUN)
+		_fsm.set_state(PlayerStateMachine.State.STUN)
 		_stun_timer = 0.18
 
 
