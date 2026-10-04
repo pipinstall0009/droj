@@ -8,6 +8,10 @@ extends CharacterBody3D
 ##   корпус поворачивается за курсором без дрожания на хитбоксах.
 ## • Deterministic Input Buffer: очередь команд с TTL 0.2 c, приоритет DASH > ATTACK.
 ## • Fluid Dash: рывок по кривой интерполяции с I-Frames (безопасные коллизии).
+##
+## Буфер ввода вынесен в компонент scripts/player/input_buffer.gd (RefCounted).
+
+const InputBuffer := preload("res://scripts/player/input_buffer.gd")
 
 signal died
 signal hp_changed(current: float, max_value: float)
@@ -36,11 +40,6 @@ const ENEMY_COLLISION_LAYER := 2
 # Короткая неуязвимость после получения урона: защита от цепного стана
 # (нельзя запереть игрока в бесконечном цикле STUN под градом ударов).
 const POST_HIT_IFRAMES := 0.5
-
-# --- Буфер ввода.
-const INPUT_BUFFER_TTL_MS := 200
-const COMMAND_DASH := "dash"
-const COMMAND_ATTACK := "attack"
 
 # --- Фрейм-даты комбо (Anticipation / Active / Recovery). Без ритм-окон:
 #     каждый клик ЛКМ = следующий удар, комбо держится, пока кликаешь.
@@ -91,13 +90,15 @@ var _stun_timer := 0.0
 var _invulnerable := false
 var _invuln_timer := 0.0
 var _hurt_flash := 0.0
-var _buffer: Array[Dictionary] = []
+## Детерминированный буфер команд (вынесен в компонент).
+var _input_buffer: InputBuffer
 
 
 func _ready() -> void:
 	add_to_group("player")
 	# Шутер-режим: курсор скрыт и захвачен, обзор — мышью.
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	_input_buffer = InputBuffer.new()
 	_build_body()
 	_build_camera()
 	BugTracker.step("AdvancedPlayerController ready. FSM states: IDLE/MOVE/ATTACK/DASH/STUN/DEAD.")
@@ -252,7 +253,7 @@ func _update_timers(delta: float) -> void:
 		_invuln_timer -= delta
 		if _invuln_timer <= 0.0:
 			_invulnerable = false
-	_purge_stale_commands()
+	_input_buffer.purge_stale_commands()
 
 
 # ------------------------------------------------------------------ Mouse-Look (управление как в шутере)
@@ -272,36 +273,6 @@ func _handle_mouse_look(event: InputEvent) -> void:
 		)
 
 
-# ------------------------------------------------------------------ буфер ввода (детерминированный, с приоритетами)
-
-func _push_command(action: String) -> void:
-	_buffer.append({ "action": action, "at_ms": Time.get_ticks_msec() })
-
-
-func _purge_stale_commands() -> void:
-	var now_ms := Time.get_ticks_msec()
-	for cmd in _buffer.duplicate():
-		if now_ms - int(cmd["at_ms"]) > INPUT_BUFFER_TTL_MS:
-			_buffer.erase(cmd)
-
-
-## Выбирает команду с наивысшим приоритетом: DASH > ATTACK.
-func _consume_command() -> String:
-	if _buffer.is_empty():
-		return ""
-	var result := ""
-	for cmd in _buffer:
-		var action := str(cmd["action"])
-		if action == COMMAND_DASH:
-			result = COMMAND_DASH
-			break
-		if result == "" and action == COMMAND_ATTACK:
-			result = COMMAND_ATTACK
-	if result != "":
-		_buffer.clear()
-	return result
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	if not alive or not GameStateManager.is_gameplay_active():
 		return
@@ -309,9 +280,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_handle_mouse_look(event)
 		return
 	if event.is_action_pressed("attack"):
-		_push_command(COMMAND_ATTACK)
+		_input_buffer.push(InputBuffer.COMMAND_ATTACK)
 	if event.is_action_pressed("dash"):
-		_push_command(COMMAND_DASH)
+		_input_buffer.push(InputBuffer.COMMAND_DASH)
 
 
 # ------------------------------------------------------------------ FSM
@@ -319,36 +290,36 @@ func _unhandled_input(event: InputEvent) -> void:
 func _update_state(delta: float) -> void:
 	match state:
 		State.IDLE, State.MOVE:
-			var cmd := _consume_command()
-			if cmd == COMMAND_DASH and dash_cd <= 0.0:
+			var cmd := _input_buffer.consume_command()
+			if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 				_start_dash()
-			elif cmd == COMMAND_ATTACK and attack_ready_cd <= 0.0:
+			elif cmd == InputBuffer.COMMAND_ATTACK and attack_ready_cd <= 0.0:
 				_start_attack()
 		State.ATTACK:
-			var cmd := _consume_command()
+			var cmd := _input_buffer.consume_command()
 			_attack_timer -= delta
 			match _attack_phase:
 				"anticipation":
-					if cmd == COMMAND_DASH and dash_cd <= 0.0:
+					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 						# Рывок — высший приоритет, отменяет замах.
 						combo_step = 0
 						_start_dash()
-					elif cmd == COMMAND_ATTACK:
+					elif cmd == InputBuffer.COMMAND_ATTACK:
 						# Клик в замахе просто игнорируется (без штрафа).
 						pass
 					elif _attack_timer <= 0.0:
 						_enter_active_phase()
 				"active":
-					if cmd == COMMAND_DASH and dash_cd <= 0.0:
+					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 						combo_step = 0
 						_start_dash()
 					elif _attack_timer <= 0.0:
 						_enter_recovery_phase()
 				"recovery":
-					if cmd == COMMAND_DASH and dash_cd <= 0.0:
+					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 						combo_step = 0
 						_start_dash()
-					elif cmd == COMMAND_ATTACK:
+					elif cmd == InputBuffer.COMMAND_ATTACK:
 						# Простой клик = следующий удар комбо (до 3 ступеней).
 						combo_step = min(combo_step + 1, MAX_COMBO)
 						_start_attack()

@@ -1,0 +1,54 @@
+extends RefCounted
+## ============================================================================
+## INPUT BUFFER — Детерминированный буфер команд игрока.
+## Отвечает ТОЛЬКО за: накопление ввода, очистку просроченных команд (окно
+## комбо/TTL), выбор следующего действия с приоритетом DASH > ATTACK.
+## НЕ знает об UI, не наносит урон, не меняет HP, не обращается к
+## TargetManager/world.gd и не создаёт игрока.
+## ============================================================================
+
+## Время жизни команды в буфере (мс) — то же окно, что было в контроллере.
+const INPUT_BUFFER_TTL_MS := 200
+
+const COMMAND_DASH := "dash"
+const COMMAND_ATTACK := "attack"
+
+var _buffer: Array[Dictionary] = []
+
+
+func push(action: String) -> void:
+	_buffer.append({ "action": action, "at_ms": Time.get_ticks_msec() })
+
+
+## Очищает просроченные команды (по TTL).
+func purge_stale_commands() -> void:
+	var now_ms := Time.get_ticks_msec()
+	for cmd in _buffer.duplicate():
+		if now_ms - int(cmd["at_ms"]) > INPUT_BUFFER_TTL_MS:
+			_buffer.erase(cmd)
+
+
+## Выбирает команду с наивысшим приоритетом: DASH > ATTACK.
+## Возвращает "" если буфер пуст. Очищает буфер при потреблении команды.
+func consume_command() -> String:
+	if _buffer.is_empty():
+		return ""
+	var result := ""
+	for cmd in _buffer:
+		var action := str(cmd["action"])
+		if action == COMMAND_DASH:
+			result = COMMAND_DASH
+			break
+		if result == "" and action == COMMAND_ATTACK:
+			result = COMMAND_ATTACK
+	if result != "":
+		_buffer.clear()
+	return result
+
+
+func clear() -> void:
+	_buffer.clear()
+
+
+func is_empty() -> bool:
+	return _buffer.is_empty()
