@@ -12,6 +12,7 @@ extends CharacterBody3D
 ## Буфер ввода вынесен в компонент scripts/player/input_buffer.gd (RefCounted).
 
 const InputBuffer := preload("res://scripts/player/input_buffer.gd")
+const PlayerCombatController := preload("res://scripts/player/player_combat_controller.gd")
 
 signal died
 signal hp_changed(current: float, max_value: float)
@@ -41,15 +42,7 @@ const ENEMY_COLLISION_LAYER := 2
 # (нельзя запереть игрока в бесконечном цикле STUN под градом ударов).
 const POST_HIT_IFRAMES := 0.5
 
-# --- Фрейм-даты комбо (Anticipation / Active / Recovery). Без ритм-окон:
-#     каждый клик ЛКМ = следующий удар, комбо держится, пока кликаешь.
-const ANTICIPATION := [0.16, 0.18, 0.20]      # короткий замах по 3 ступеням
-const ACTIVE_DURATION := 0.10                  # окно нанесения урона
-const RECOVERY := [0.26, 0.28, 0.30]           # быстрый выход из анимации
-const MAX_COMBO := 3
-const BASE_DAMAGE := [28.0, 42.0, 66.0]
-const ATTACK_RADIUS := 2.5
-const ATTACK_HALF_ANGLE := deg_to_rad(65.0)
+# --- Mouse-Look (управление как в шутере).
 const AIM_LERP := 14.0
 
 # --- Mouse-Look (управление как в шутере).
@@ -57,19 +50,11 @@ const MOUSE_SENSITIVITY := 0.0022              # чувствительност�
 const CAMERA_PITCH_DOWN_LIMIT := deg_to_rad(-70.0)  # как низко можно смотреть вниз
 const CAMERA_PITCH_UP_LIMIT := deg_to_rad(25.0)     # как высоко можно поднять взгляд
 
-# --- Магнитный доводчик разворота перед ударом (Strike Magnetism).
-const MAGNET_RADIUS := 4.0
-
 const MAX_HP := 150.0
-
-# Уникальный ID для каждой атаки (защита от двойного урона).
-static var _attack_id_counter: int = 0
 
 var hp := MAX_HP
 var alive := true
 var state: State = State.IDLE
-var combo_step := 0
-var attack_ready_cd := 0.0
 var dash_cd := 0.0
 
 var _mesh_root: Node3D = null
@@ -81,9 +66,6 @@ var _cam: Camera3D = null
 var _moving: bool = false
 var _move_log_timer: float = 4.0
 
-# Подфазы ATTACK.
-var _attack_phase := ""
-var _attack_timer := 0.0
 var _dash_dir := Vector3.ZERO
 var _dash_timer := 0.0
 var _stun_timer := 0.0
@@ -92,6 +74,8 @@ var _invuln_timer := 0.0
 var _hurt_flash := 0.0
 ## Детерминированный буфер команд (вынесен в компонент).
 var _input_buffer: InputBuffer
+## Боевой контроллер (combo/фазы/hit detection) — компонент.
+var _combat: PlayerCombatController
 
 
 func _ready() -> void:
@@ -101,9 +85,59 @@ func _ready() -> void:
 	_input_buffer = InputBuffer.new()
 	_build_body()
 	_build_camera()
+	# Боевой контроллер — после построения модели (нужны _mesh_root/_sword).
+	_combat = PlayerCombatController.new()
+	add_child(_combat)
+	_combat.initialize(self)
 	BugTracker.step("AdvancedPlayerController ready. FSM states: IDLE/MOVE/ATTACK/DASH/STUN/DEAD.")
 	hp_changed.emit(hp, MAX_HP)
 	EventBus.player_hp_changed.emit(hp, MAX_HP)
+
+
+# ------------------------------------------------------------------ безопасный публичный API игрока
+## (используется внешними системами и компонентами; приватные поля не раскрываются)
+
+func get_player_position() -> Vector3:
+	return global_position
+
+
+func get_player_hp() -> float:
+	return hp
+
+
+func get_player_max_hp() -> float:
+	return MAX_HP
+
+
+## Направление корпуса игрока (forward, x/z нормализованный) — используется
+## комбат-контроллером для расчёта конуса урона.
+func get_facing_direction() -> Vector3:
+	var f := -_mesh_root.global_transform.basis.z
+	f.y = 0.0
+	return f.normalized()
+
+
+func get_combo_step() -> int:
+	return _combat.get_combo_step() if _combat != null else 0
+
+
+func get_attack_phase() -> String:
+	return _combat.get_attack_phase() if _combat != null else ""
+
+
+## Поворот корпуса (Strike Magnetism) — обёртка над private-полем _mesh_root.
+func apply_facing_yaw(yaw: float) -> void:
+	_mesh_root.rotation.y = yaw
+
+
+## Твин меча — обёртка над private-полем _sword.
+func animate_sword(target_z: float) -> void:
+	_sword_tween(target_z)
+
+
+## Эмиссия сигнала attacked (используется комбат-контроллером).
+func emit_attacked(enemy: Node) -> void:
+	attacked.emit(enemy)
 
 
 # ------------------------------------------------------------------ построение модели
@@ -247,7 +281,7 @@ func _process(delta: float) -> void:
 
 
 func _update_timers(delta: float) -> void:
-	attack_ready_cd = maxf(0.0, attack_ready_cd - delta)
+	_combat.tick(delta)
 	dash_cd = maxf(0.0, dash_cd - delta)
 	if _invulnerable:
 		_invuln_timer -= delta
@@ -293,39 +327,39 @@ func _update_state(delta: float) -> void:
 			var cmd := _input_buffer.consume_command()
 			if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 				_start_dash()
-			elif cmd == InputBuffer.COMMAND_ATTACK and attack_ready_cd <= 0.0:
+			elif cmd == InputBuffer.COMMAND_ATTACK and _combat.can_attack():
 				_start_attack()
 		State.ATTACK:
 			var cmd := _input_buffer.consume_command()
-			_attack_timer -= delta
-			match _attack_phase:
+			_combat.decrement_attack_timer(delta)
+			match _combat.get_attack_phase():
 				"anticipation":
 					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
 						# Рывок — высший приоритет, отменяет замах.
-						combo_step = 0
+						_combat.reset_combo()
 						_start_dash()
 					elif cmd == InputBuffer.COMMAND_ATTACK:
 						# Клик в замахе просто игнорируется (без штрафа).
 						pass
-					elif _attack_timer <= 0.0:
+					elif _combat.get_attack_timer() <= 0.0:
 						_enter_active_phase()
 				"active":
 					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
-						combo_step = 0
+						_combat.reset_combo()
 						_start_dash()
-					elif _attack_timer <= 0.0:
+					elif _combat.get_attack_timer() <= 0.0:
 						_enter_recovery_phase()
 				"recovery":
 					if cmd == InputBuffer.COMMAND_DASH and dash_cd <= 0.0:
-						combo_step = 0
+						_combat.reset_combo()
 						_start_dash()
 					elif cmd == InputBuffer.COMMAND_ATTACK:
 						# Простой клик = следующий удар комбо (до 3 ступеней).
-						combo_step = min(combo_step + 1, MAX_COMBO)
+						_combat.advance_combo()
 						_start_attack()
-					elif _attack_timer <= 0.0:
+					elif _combat.get_attack_timer() <= 0.0:
 						# Recovery завершился без клика — серия сбрасывается.
-						combo_step = 0
+						_combat.reset_combo()
 						_set_state(State.IDLE)
 						rhythm_event.emit("idle", 0)
 						EventBus.player_rhythm_triggered.emit("idle", 0)
@@ -353,99 +387,31 @@ func _set_state(new_state: State) -> void:
 # ------------------------------------------------------------------ атака (ритм-комбо, фазы)
 
 func _start_attack() -> void:
-	if combo_step == 0:
-		combo_step = 1
-	# Скрытый авто-доводчик (магнитизм) Principal-уровня перед ударом:
-	# корпус мгновенно доворачивается к ближайшему живому врагу в радиусе 4 м.
-	_execute_strike_magnetism()
+	_combat.start_attack()
 	_set_state(State.ATTACK)
-	_attack_phase = "anticipation"
-	_attack_timer = ANTICIPATION[combo_step - 1]
-	_sword_tween(-1.15)
-	rhythm_event.emit("windup", combo_step)
-	EventBus.player_rhythm_triggered.emit("windup", combo_step)
-	BugTracker.step("Player launched attack. Combo step: %d." % combo_step)
+	rhythm_event.emit("windup", _combat.get_combo_step())
+	EventBus.player_rhythm_triggered.emit("windup", _combat.get_combo_step())
+	BugTracker.step("Player launched attack. Combo step: %d." % _combat.get_combo_step())
 
 
-## Магнитный доводчик разворота (Strike Magnetism): перед ударом цель yaw
-## фиксируется на ближайшем живом враге в MAGNET_RADIUS. Позиция не меняется —
-## только разворот корпуса, чтобы удар гарантированно попадал в конус.
+## Магнитный доводчик разворота (Strike Magnetism) — делегирует в комбат-контроллер.
 func _execute_strike_magnetism() -> void:
-	var best_enemy: Enemy = null
-	var best_dist := MAGNET_RADIUS
-	for node in get_tree().get_nodes_in_group("enemies"):
-		if node is not Enemy:
-			continue
-		var enemy := node as Enemy
-		if not enemy.alive:
-			continue
-		var to_enemy := enemy.global_position - global_position
-		to_enemy.y = 0.0
-		var dist := to_enemy.length()
-		if dist <= best_dist:
-			best_enemy = enemy
-			best_dist = dist
-	if best_enemy != null:
-		var dir_to_target: Vector3 = best_enemy.global_position - global_position
-		dir_to_target.y = 0.0
-		if dir_to_target.length_squared() > 0.01:
-			# Мгновенный доворот КОРПУСА к цели (камеру не ломаем — она от мыши).
-			# После удара корпус плавно вернётся к направлению взгляда (AIM_LERP).
-			_mesh_root.rotation.y = atan2(dir_to_target.x, dir_to_target.z)
-			BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
-
-
+	_combat.execute_strike_magnetism()
 
 
 func _enter_active_phase() -> void:
-	_attack_phase = "active"
-	_attack_timer = ACTIVE_DURATION
-	_sword_tween(1.35)
-	_resolve_hits()
-	rhythm_event.emit("attack", combo_step)
-	EventBus.player_rhythm_triggered.emit("attack", combo_step)
+	_combat.enter_active_phase()
+	rhythm_event.emit("attack", _combat.get_combo_step())
+	EventBus.player_rhythm_triggered.emit("attack", _combat.get_combo_step())
 
 
 func _enter_recovery_phase() -> void:
-	_attack_phase = "recovery"
-	_attack_timer = RECOVERY[combo_step - 1]
-	_sword_tween(-0.55)
+	_combat.enter_recovery_phase()
 
 
-## Физический расчёт урона в конусе перед игроком (Active phase).
+## Физический расчёт урона в конусе перед игроком (Active phase) — делегирует.
 func _resolve_hits() -> void:
-	var forward := -_mesh_root.global_transform.basis.z
-	forward.y = 0.0
-	forward = forward.normalized()
-	var hit_any := false
-	# Генерируем уникальный ID для этой атаки.
-	var this_attack_id: int = _attack_id_counter
-	_attack_id_counter += 1
-	for node in get_tree().get_nodes_in_group("enemies"):
-		if node is not Enemy:
-			continue
-		var enemy := node as Enemy
-		if not enemy.alive:
-			continue
-		var to_enemy := enemy.global_position - global_position
-		to_enemy.y = 0.0
-		var dist := to_enemy.length()
-		if dist > ATTACK_RADIUS:
-			continue
-		if dist > 0.01 and forward.angle_to(to_enemy / dist) > ATTACK_HALF_ANGLE:
-			continue
-		enemy.take_damage(
-			BASE_DAMAGE[combo_step - 1],
-			global_position,
-			float(combo_step),
-			this_attack_id
-		)
-		attacked.emit(enemy)
-		EventBus.camera_impulse_requested.emit(forward, 0.4)
-		# Событийно-ориентированный импакт: шина сама раздаёт Hit-Stop
-		# (GameManager слушает player_strike_landed и строит Priority Stack).
-		EventBus.player_strike_landed.emit(enemy, 0.0)
-		hit_any = true
+	_combat.resolve_hits()
 
 
 # ------------------------------------------------------------------ рывок (Dash + I-Frames)
@@ -519,7 +485,7 @@ func _update_movement(delta: float) -> void:
 				velocity.z = move_toward(velocity.z, 0.0, FRICTION_GROUND * delta)
 		State.ATTACK:
 			# Anticipation: движение сильно замедлено (инерция замаха); Active/Recovery — стоя.
-			var factor := 0.35 if _attack_phase == "anticipation" else 0.0
+			var factor := 0.35 if _combat.get_attack_phase() == "anticipation" else 0.0
 			if input_dir != Vector2.ZERO:
 				var wish := (right * input_dir.x + forward * -input_dir.y).normalized()
 				velocity.x = move_toward(velocity.x, wish.x * MOVE_SPEED * factor, ACCELERATION_GROUND * delta)
