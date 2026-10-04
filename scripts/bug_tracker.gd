@@ -262,6 +262,10 @@ func _audit_lifecycle() -> void:
 # --- КАТЕГОРИЯ 8: РЕНДЕР ---------------------------------------------------------
 
 func _audit_render(render_is_dummy: bool, draw_calls: int, primitives: int, physics_ms: float, current_fps: float) -> void:
+	# В headless рендера нет: FPS всегда ~1.0, а тайминги физики зашумлены.
+	# Все такие «просадки» — артефакт окружения, а не игры.
+	if render_is_dummy and DisplayServer.get_name() == "headless":
+		return
 	# 36. FPS просадка.
 	if current_fps > 0.0 and current_fps < FPS_CRITICAL_THRESHOLD and _flag_once("fps"):
 		dump_critical_error("PERFORMANCE DROPPED! FPS is %.1f (Below target %d). Possible causes: heavy shadows, Volumetric Fog artifacts, or excessive real-time lights." % [current_fps, int(FPS_CRITICAL_THRESHOLD)], "Render Engine")
@@ -346,6 +350,10 @@ func _on_player_strike_landed(_enemy: Node3D, _damage: float) -> void:
 ## 1. Детектор искажения Вьюпорта: реальное окно vs отрисованная 3D-зона.
 ##    При canvas_items stretch верно: window.size ~ viewport.size * content_scale_factor.
 func _audit_viewport_integrity() -> void:
+	# В headless (--headless) окно 64x64, а вьюпорт остаётся проектным —
+	# расчёт аспекта даёт ложное «рассинхронизированное окно».
+	if DisplayServer.get_name() == "headless":
+		return
 	var vp := get_viewport()
 	if vp == null:
 		return

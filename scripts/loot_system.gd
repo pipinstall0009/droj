@@ -1,3 +1,5 @@
+class_name LootSystem
+extends Node3D
 ## ============================================================================
 ## LOOT SYSTEM — Зелья, монеты, предметы
 ## CLASS: LootSystem (Child of World/Scene)
@@ -19,8 +21,9 @@ var _player_ref: AdvancedPlayerController
 func _ready() -> void:
 	# Найти игрока.
 	for node in get_tree().get_nodes_in_group("player"):
-		_player_ref = node as AdvancedPlayerController
-		break
+		if node is AdvancedPlayerController:
+			_player_ref = node
+			break
 	
 	if _player_ref != null:
 		_player_ref.died.connect(_on_player_died)
@@ -135,8 +138,8 @@ class LootItem extends Node3D:
 			
 			LootType.GEM:
 				# Зелёный кристалл.
-				var crystal := OctahedronMesh.new()
-				crystal.size = 0.25
+				var crystal := PrismMesh.new()
+				crystal.size = Vector3(0.25, 0.35, 0.25)
 				var mat := StandardMaterial3D.new()
 				mat.albedo_color = Color(0.2, 1.0, 0.4)
 				mat.emission_enabled = true

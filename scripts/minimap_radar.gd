@@ -1,3 +1,5 @@
+class_name MinimapRadar
+extends Control
 ## ============================================================================
 ## MINIMAP RADAR — 2D-радар для 3D-сцены
 ## CLASS: MinimapRadar (Attached to UI CanvasLayer)
@@ -12,7 +14,7 @@ const RADAR_MARGIN := Vector2(16, 16)
 const MAX_RADIUS := 30.0  # метры на радаре
 
 var _radar_rect: TextureRect
-var _radar_canvas: CanvasItem
+var _radar_canvas: Control
 var _player_ref: AdvancedPlayerController
 var _enemies: Array[Node3D] = []
 var _radar_texture: ImageTexture
@@ -34,9 +36,10 @@ func _setup_radar() -> void:
 	_radar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_radar_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
-	# CanvasItem для рисования.
-	_radar_canvas = CanvasItem.new()
+	# Контейнер поверх текстуры радара (CanvasItem абстрактный — берём Control).
+	_radar_canvas = Control.new()
 	_radar_canvas.name = "RadarCanvas"
+	_radar_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar_rect.add_child(_radar_canvas)
 	add_child(_radar_rect)
 	
@@ -82,8 +85,9 @@ func _update_radar() -> void:
 	# Получить игрока.
 	if _player_ref == null:
 		for node in get_tree().get_nodes_in_group("player"):
-			_player_ref = node as AdvancedPlayerController
-			break
+			if node is AdvancedPlayerController:
+				_player_ref = node
+				break
 	
 	if _player_ref != null:
 		# Враги (красные точки).
@@ -141,7 +145,7 @@ func _draw_triangle(img: Image, cx: int, cy: int, size: int, color: Color) -> vo
 
 
 func _draw_line(img: Image, x0: int, y0: int, x1: int, y1: int, color: Color) -> void:
-	var steps := max(abs(x1 - x0), abs(y1 - y0))
+	var steps: int = maxi(absi(x1 - x0), absi(y1 - y0))
 	if steps <= 0:
 		return
 	for i in range(steps + 1):

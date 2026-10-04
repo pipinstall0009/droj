@@ -1,3 +1,5 @@
+class_name Audio3DManager
+extends Node
 ## ============================================================================
 ## 3D AUDIO MANAGER — Атмосферный звук для «Ведьмак 90»
 ## CLASS: Audio3DManager (Global Static Class Utility)
@@ -100,7 +102,7 @@ static func play_3d_sound(position: Vector3, stream: AudioStream, range: float =
 		)
 
 
-func _estimate_duration(stream: AudioStream) -> float:
+static func _estimate_duration(stream: AudioStream) -> float:
 	if stream is AudioStreamWAV:
 		return stream.mix_rate / stream.frequency if stream.frequency > 0 else 1.0
 	return 2.0  # fallback
@@ -116,7 +118,7 @@ func play_step(position: Vector3, delta: float) -> void:
 	_last_step_time = 0.0
 	
 	var idx := randi() % _step_sounds.size()
-	play_3d_sound(position, _step_sounds[idx], range=4.0, volume=-10.0)
+	play_3d_sound(position, _step_sounds[idx], 4.0, -10.0)
 
 
 ## Воспроизвести звук атаки.
@@ -124,7 +126,7 @@ func play_attack(position: Vector3) -> void:
 	if _attack_sounds.is_empty():
 		return
 	var idx := randi() % _attack_sounds.size()
-	play_3d_sound(position, _attack_sounds[idx], range=6.0, volume=-8.0)
+	play_3d_sound(position, _attack_sounds[idx], 6.0, -8.0)
 
 
 ## Воспроизвести звук попадания.
@@ -132,7 +134,7 @@ func play_hit(position: Vector3) -> void:
 	if _hit_sounds.is_empty():
 		return
 	var idx := randi() % _hit_sounds.size()
-	play_3d_sound(position, _hit_sounds[idx], range=5.0, volume=-6.0)
+	play_3d_sound(position, _hit_sounds[idx], 5.0, -6.0)
 
 
 ## Воспроизвести звук смерти врага.
@@ -140,7 +142,7 @@ func play_enemy_death(position: Vector3) -> void:
 	if _enemy_death_sounds.is_empty():
 		return
 	var idx := randi() % _enemy_death_sounds.size()
-	play_3d_sound(position, _enemy_death_sounds[idx], range=12.0, volume=-4.0)
+	play_3d_sound(position, _enemy_death_sounds[idx], 12.0, -4.0)
 
 
 ## Установить фоновую атмосферу.

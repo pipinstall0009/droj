@@ -73,12 +73,14 @@ var combo_step := 0
 var attack_ready_cd := 0.0
 var dash_cd := 0.0
 
-var _mesh_root: Node3D
-var _sword: MeshInstance3D
-var _rig: Node3D
-var _cam: Camera3D
-var _moving := false
-var _move_log_timer := 4.0
+var _mesh_root: Node3D = null
+var _sword: MeshInstance3D = null
+var _rig: Node3D = null
+## Заполняется, если в сцене есть PlayerAnimationController (необязательно).
+var _anim: Node = null
+var _cam: Camera3D = null
+var _moving: bool = false
+var _move_log_timer: float = 4.0
 
 # Подфазы ATTACK.
 var _attack_phase := ""
@@ -133,19 +135,36 @@ func _build_body() -> void:
 	steel.roughness = 0.3
 
 	var torso := _box(Vector3(0.5, 0.6, 0.3), coat)
+	torso.name = "torso"
 	torso.position.y = 1.05
 	_mesh_root.add_child(torso)
 	var head := _box(Vector3(0.3, 0.3, 0.3), skin)
+	head.name = "head"
 	head.position.y = 1.55
 	_mesh_root.add_child(head)
-	for s in [-0.13, 0.13]:
+	# Конечности создаём через пивоты: вращение вокруг плеча/бедра,
+	# а не вокруг центра бокса — иначе шаг выглядит как «кувырок».
+	# Имена нужны PlayerAnimationController.
+	for i in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var leg_pivot := Node3D.new()
+		leg_pivot.name = "leg_l" if i == 0 else "leg_r"
+		leg_pivot.position = Vector3(0.13 * side, 0.6, 0.0)
+		_mesh_root.add_child(leg_pivot)
 		var leg := _box(Vector3(0.16, 0.6, 0.18), pants)
-		leg.position = Vector3(s, 0.3, 0.0)
-		_mesh_root.add_child(leg)
-	for s in [-0.34, 0.34]:
+		leg.name = "leg_mesh"
+		leg.position.y = -0.3
+		leg_pivot.add_child(leg)
+	for i in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var arm_pivot := Node3D.new()
+		arm_pivot.name = "arm_l" if i == 0 else "arm_r"
+		arm_pivot.position = Vector3(0.34 * side, 1.42, 0.0)
+		_mesh_root.add_child(arm_pivot)
 		var arm := _box(Vector3(0.13, 0.55, 0.15), coat)
-		arm.position = Vector3(s, 1.15, 0.0)
-		_mesh_root.add_child(arm)
+		arm.name = "arm_mesh"
+		arm.position.y = -0.27
+		arm_pivot.add_child(arm)
 
 	_sword = _box(Vector3(0.07, 1.15, 0.04), steel)
 	_sword.position = Vector3(0.4, 1.25, 0.0)
@@ -202,6 +221,16 @@ func _physics_process(delta: float) -> void:
 
 	_update_state(delta)
 	_update_movement(delta)
+	_update_animation()
+
+
+## Передаёт состояние в PlayerAnimationController, если он подключён.
+## hasattr-guard: скрипт анимаций необязателен, контроллер должен работать и без него.
+func _update_animation() -> void:
+	if _anim == null or not _anim.has_method(&"update_animation"):
+		return
+	var attacking: bool = state == State.ATTACK
+	_anim.update_animation(velocity, attacking, _rig.rotation.y)
 
 
 func _process(delta: float) -> void:
@@ -230,11 +259,14 @@ func _update_timers(delta: float) -> void:
 
 ## Мышь вращает взгляд: rig.rotation.y — горизонталь (yaw), камера.rotation.x —
 ## вертикаль (pitch). Курсор скрыт (MOUSE_MODE_CAPTURED), движение бесконечное.
-func _handle_mouse_look(event: InputEventMouseMotion) -> void:
-	_rig.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
+func _handle_mouse_look(event: InputEvent) -> void:
+	if event is not InputEventMouseMotion:
+		return
+	var mouse_event := event as InputEventMouseMotion
+	_rig.rotation.y -= mouse_event.relative.x * MOUSE_SENSITIVITY
 	if is_instance_valid(_cam):
 		_cam.rotation.x = clampf(
-			_cam.rotation.x - event.relative.y * MOUSE_SENSITIVITY,
+			_cam.rotation.x - mouse_event.relative.y * MOUSE_SENSITIVITY,
 			CAMERA_PITCH_DOWN_LIMIT,
 			CAMERA_PITCH_UP_LIMIT
 		)
@@ -274,7 +306,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not alive or not GameStateManager.is_gameplay_active():
 		return
 	if event is InputEventMouseMotion:
-		_handle_mouse_look(event as InputEventMouseMotion)
+		_handle_mouse_look(event)
 		return
 	if event.is_action_pressed("attack"):
 		_push_command(COMMAND_ATTACK)
@@ -318,7 +350,7 @@ func _update_state(delta: float) -> void:
 						_start_dash()
 					elif cmd == COMMAND_ATTACK:
 						# Простой клик = следующий удар комбо (до 3 ступеней).
-						combo_step = mini(combo_step + 1, MAX_COMBO)
+						combo_step = min(combo_step + 1, MAX_COMBO)
 						_start_attack()
 					elif _attack_timer <= 0.0:
 						# Recovery завершился без клика — серия сбрасывается.
@@ -371,8 +403,10 @@ func _execute_strike_magnetism() -> void:
 	var best_enemy: Enemy = null
 	var best_dist := MAGNET_RADIUS
 	for node in get_tree().get_nodes_in_group("enemies"):
+		if node is not Enemy:
+			continue
 		var enemy := node as Enemy
-		if enemy == null or not enemy.alive:
+		if not enemy.alive:
 			continue
 		var to_enemy := enemy.global_position - global_position
 		to_enemy.y = 0.0
@@ -417,8 +451,10 @@ func _resolve_hits() -> void:
 	var this_attack_id: int = _attack_id_counter
 	_attack_id_counter += 1
 	for node in get_tree().get_nodes_in_group("enemies"):
+		if node is not Enemy:
+			continue
 		var enemy := node as Enemy
-		if enemy == null or not enemy.alive:
+		if not enemy.alive:
 			continue
 		var to_enemy := enemy.global_position - global_position
 		to_enemy.y = 0.0

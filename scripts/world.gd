@@ -122,7 +122,10 @@ func _setup_3d_systems() -> void:
 	
 	# Анимации игрока.
 	animation_controller = PlayerAnimationController.new(player)
+	animation_controller.name = "PlayerAnimationController"
 	player.add_child(animation_controller)
+	# Контроллер игрока сам управляет позами — отдаём ему ссылку.
+	player.set(&"_anim", animation_controller)
 	
 	# Лут.
 	loot_manager = LootSystem.new()

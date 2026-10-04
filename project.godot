@@ -72,6 +72,18 @@ dash={
 ]
 }
 
+[gdscript/warnings]
+
+untyped_declaration=1
+inferred_declaration=1
+unsafe_cast=1
+unsafe_call=1
+unsafe_line=1
+unused_variable=1
+unused_parameter=1
+shadowed_variable=1
+shadowed_global_identifier=1
+
 [rendering]
 
 renderer/rendering_method="forward_plus"
