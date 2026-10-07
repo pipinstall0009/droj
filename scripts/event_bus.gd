@@ -29,6 +29,9 @@ signal player_strike_landed(enemy: Node3D, damage_delivered: float)
 ## Запрос на содрогание/направленный толчок камеры (Camera Juicing).
 signal camera_impulse_requested(direction: Vector3, strength: float)
 
+## Рывок игрока (Dash): направление + триггер для аудио/комбат-эффектов.
+signal player_dash_started(direction: Vector3)
+
 ## Изменение количества монет/очков игрока.
 signal player_coins_changed(amount: int)
 

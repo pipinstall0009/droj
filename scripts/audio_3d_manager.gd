@@ -26,8 +26,8 @@ var _ambient_player: AudioStreamPlayer3D
 var _music_player: AudioStreamPlayer
 
 # --- Лейаут шагов (коoldown между шагами).
-const STEP_COOLDOWN := 0.35
-var _last_step_time := 0.0
+const STEP_COOLDOWN_MS: int = 350
+var _last_step_ts: int = -10000
 
 
 # ------------------------------------------------------------------ INIT
@@ -109,13 +109,14 @@ static func _estimate_duration(stream: AudioStream) -> float:
 
 
 ## Воспроизвести звук шагов игрока.
-func play_step(position: Vector3, delta: float) -> void:
+## Не зависит от частоты вызовов — можно звать из любого _process/_physics_process.
+func play_step(position: Vector3) -> void:
 	if _step_sounds.is_empty():
 		return
-	_last_step_time += delta
-	if _last_step_time < STEP_COOLDOWN:
+	var now := Time.get_ticks_msec()
+	if now - _last_step_ts < STEP_COOLDOWN_MS:
 		return
-	_last_step_time = 0.0
+	_last_step_ts = now
 	
 	var idx := randi() % _step_sounds.size()
 	play_3d_sound(position, _step_sounds[idx], 4.0, -10.0)

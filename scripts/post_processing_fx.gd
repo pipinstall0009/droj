@@ -10,10 +10,29 @@ extends Node
 ## - Chromatic Aberration (хроматическая аберрация)
 ## - Film Grain (зерно плёнки)
 ## - Vignette (виньетка)
+##
+## АДАПТИВНЫЙ ТРОТТЛИНГ: автоматически отключает наименее заметные эффекты
+## при падении FPS, сохраняя визуальное качество в бою.
+## Гистерезис предотвращает «мерцание» качества при пограничных FPS.
 
 var _fx_quad: MeshInstance3D
 var _fx_shader_material: ShaderMaterial
 
+# --- Адаптивный троттлинг ---
+const FPS_SAMPLE_WINDOW: float = 0.5      # окно усреднения FPS (мс)
+const FPS_DOWN_THRESHOLD: float = 45.0    # ниже — снижаем качество
+const FPS_UP_THRESHOLD: float = 55.0      # выше — поднимаем качество
+const FPS_HYSTERESIS: float = 3.0         # мёртвая зона ±3 FPS
+
+var _tier: int = 0                         # 0=полное, 1-=DoF/Grain, 2-=CA, 3-=всё
+var _fps_accum: float = 0.0
+var _fps_samples: int = 0
+var _last_fps_check: float = 0.0
+var _target_dof: float = 0.0
+var _target_chroma: float = 0.002
+var _target_grain: float = 0.03
+var _target_vignette: float = 0.4
+var _tween_fx: Tween = null
 
 ## Расстояние от камеры до полноэкранного квада постпроцесса.
 ## Должно быть в пределах near/far, иначе квад отсечётся.
@@ -30,7 +49,7 @@ func _ready() -> void:
 	BugTracker.step("PostProcessingFX ready. Effects: DoF/Chromatic/FilmGrain/Vignette.")
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _fx_quad == null:
 		return
 	# Пока квад не подвешен к камере — держим его выключенным.
@@ -40,6 +59,15 @@ func _process(_delta: float) -> void:
 		_try_attach_to_camera()
 	elif _camera == null or not is_instance_valid(_camera):
 		_try_attach_to_camera()
+	
+	# Адаптивный троттлинг: проверяем FPS каждые 0.5 с.
+	_fps_accum += delta
+	if _fps_accum >= FPS_SAMPLE_WINDOW:
+		_fps_accum = 0.0
+		_check_fps_tier()
+	
+	# Плавный tween целевых значений (без рывков при переключении тира).
+	_apply_tween_fx(delta)
 
 
 ## Ищет активную камеру и вешает полноэкранный квад прямо перед ней.
@@ -226,3 +254,99 @@ func _get_player() -> AdvancedPlayerController:
 		if node is AdvancedPlayerController:
 			return node
 	return null
+
+
+# ========================================================================
+# АДАПТИВНЫЙ ТРОТТЛИНГ
+# ========================================================================
+
+## Определяет текущий тир качества на основе FPS.
+## Гистерезис: понижаем при FPS < 45, поднимаем при FPS > 55.
+func _check_fps_tier() -> void:
+	var current_fps := float(Engine.get_frames_per_second())
+	
+	if current_fps < FPS_DOWN_THRESHOLD:
+		# Понижаем тир (не выше 3).
+		if _tier < 3:
+			_tier += 1
+	elif current_fps > FPS_UP_THRESHOLD:
+		# Поднимаем тир (не ниже 0).
+		if _tier > 0:
+			_tier -= 1
+	
+	# Применяем целевые значения для текущего тира.
+	_apply_tier()
+
+
+## Целевые параметры для каждого тира качества.
+## Tier 0 (полное): все эффекты на максимум.
+## Tier 1 (среднее): отключаем DoF и Grain (наименее заметны в динамике).
+## Tier 2 (низкое): отключаем CA, оставляем только Vignette.
+## Tier 3 (критическое): отключаем всё.
+func _apply_tier() -> void:
+	match _tier:
+		0:  # Полное качество
+			_target_dof = 0.0
+			_target_chroma = 0.002
+			_target_grain = 0.03
+			_target_vignette = 0.4
+		1:  # DoF + Grain от
+			_target_dof = 0.0
+			_target_chroma = 0.002
+			_target_grain = 0.0
+			_target_vignette = 0.4
+		2:  # + CA от
+			_target_dof = 0.0
+			_target_chroma = 0.0
+			_target_grain = 0.0
+			_target_vignette = 0.4
+		3:  # Всё от
+			_target_dof = 0.0
+			_target_chroma = 0.0
+			_target_grain = 0.0
+			_target_vignette = 0.0
+
+
+## Плавный tween параметров к целевым значениям (без рывков).
+func _apply_tween_fx(delta: float) -> void:
+	var lerp_speed := 4.0 * delta
+	
+	# DoF.
+	var current_dof: float = 0.0
+	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("dof_strength"):
+		current_dof = _fx_shader_material.get_shader_parameter("dof_strength") as float
+	var new_dof: float = lerpf(current_dof, _target_dof, lerp_speed)
+	if absf(new_dof - _target_dof) < 0.001:
+		new_dof = _target_dof
+	if new_dof != current_dof:
+		_set_dof(new_dof)
+	
+	# Chromatic Aberration.
+	var current_chroma: float = 0.002
+	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("chromatic_aberration"):
+		current_chroma = _fx_shader_material.get_shader_parameter("chromatic_aberration") as float
+	var new_chroma: float = lerpf(current_chroma, _target_chroma, lerp_speed)
+	if absf(new_chroma - _target_chroma) < 0.00001:
+		new_chroma = _target_chroma
+	if absf(new_chroma - current_chroma) > 0.00001:
+		_set_chromatic_aberration(new_chroma)
+	
+	# Film Grain.
+	var current_grain: float = 0.03
+	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("film_grain"):
+		current_grain = _fx_shader_material.get_shader_parameter("film_grain") as float
+	var new_grain: float = lerpf(current_grain, _target_grain, lerp_speed)
+	if absf(new_grain - _target_grain) < 0.001:
+		new_grain = _target_grain
+	if absf(new_grain - current_grain) > 0.001:
+		_set_film_grain(new_grain)
+	
+	# Vignette.
+	var current_vig: float = 0.4
+	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("vignette_intensity"):
+		current_vig = _fx_shader_material.get_shader_parameter("vignette_intensity") as float
+	var new_vig: float = lerpf(current_vig, _target_vignette, lerp_speed)
+	if absf(new_vig - _target_vignette) < 0.001:
+		new_vig = _target_vignette
+	if absf(new_vig - current_vig) > 0.001:
+		_set_vignette(new_vig)

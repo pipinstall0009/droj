@@ -19,14 +19,15 @@ var _player_ref: AdvancedPlayerController
 
 
 func _ready() -> void:
-	# Найти игрока.
+	# Найти игрока (для физики подбора).
 	for node in get_tree().get_nodes_in_group("player"):
 		if node is AdvancedPlayerController:
 			_player_ref = node
 			break
 	
-	if _player_ref != null:
-		_player_ref.died.connect(_on_player_died)
+	# Подписка на смерть игрока через шину — без жёсткой ссылки.
+	if is_instance_valid(EventBus):
+		EventBus.player_died.connect(_on_player_died)
 	
 	BugTracker.step("LootSystem ready. Max loot: %d." % MAX_LOOT)
 

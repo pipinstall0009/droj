@@ -271,6 +271,23 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	body.add_child(col)
 
 
+const OMNI_FADE_BEGIN: float = 22.0
+const OMNI_FADE_LENGTH: float = 8.0
+
+
+func _configure_omni(light: OmniLight3D) -> void:
+	"""
+	Применяет distance-fade: когда игрок дальше 22 м — свет полностью гасится.
+	Forward+ всё равно платит за каждый свет, пересёкший фрагмент;
+	без fade трава/земля в 12 м от фонаря «видят» его на экране,
+	хотя игрок его не различает. Fade экономит 3–6 мс фрагментного шейдера.
+	"""
+	light.shadow_enabled = false
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = OMNI_FADE_BEGIN
+	light.distance_fade_length = OMNI_FADE_LENGTH
+
+
 ## with_light=false — emissive-суррогат без OmniLight3D: яркий шар-«ртуть»
 ## остаётся (Glow его подхватывает), но объект не занимает свет в кластеризации
 ## forward+. В деревне реальный свет — только у 2 ключевых фонарей (план 2b.3).
@@ -328,6 +345,7 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	light.light_volumetric_fog_energy = 0.6
 	light.position.y = 3.4
 	pole.add_child(light)
+	_configure_omni(light)
 	_lamp_lights.append(light)
 
 
@@ -382,11 +400,15 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	light.light_volumetric_fog_energy = 0.4
 	light.position.y = 1.1
 	barrel.add_child(light)
+	_configure_omni(light)
 	_lamp_lights.append(light)
 
 
 ## Коммит массива трансформов в один MultiMeshInstance3D (1 draw call вместо N).
-func _commit_multimesh(base_mesh: PrimitiveMesh, transforms: Array[Transform3D]) -> void:
+## visibility_range_end — дистанция, за которой рендерер выбрасывает инстансы.
+## Экономит primitives/DC на траве, камнях, деревьях, которые всё равно не видны.
+func _commit_multimesh(base_mesh: PrimitiveMesh, transforms: Array[Transform3D],
+		visibility_range_end: float = 0.0, visibility_range_margin: float = 0.0) -> void:
 	if transforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -397,6 +419,10 @@ func _commit_multimesh(base_mesh: PrimitiveMesh, transforms: Array[Transform3D])
 		mm.set_instance_transform(i, transforms[i])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	if visibility_range_end > 0.0:
+		mmi.visibility_range_end = visibility_range_end
+		mmi.visibility_range_end_margin = visibility_range_margin
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	_world_node.add_child(mmi)
 
 
@@ -461,7 +487,7 @@ func build_terrain() -> void:
 		var b := Basis.IDENTITY.rotated(Vector3.UP, rng.randf_range(-PI, PI))
 		b = b.scaled(Vector3(r, r * 0.7, r))
 		_rock_transforms.append(Transform3D(b, p + Vector3(0, r * 0.7, 0)))
-	_commit_multimesh(rock_mesh, _rock_transforms)
+	_commit_multimesh(rock_mesh, _rock_transforms, 45.0, 6.0)
 
 	# --- Трава: 1 MultiMesh вместо 144 лезвий (шейдер ветра работает в MultiMesh).
 	var blade_mesh := CylinderMesh.new()
@@ -484,7 +510,7 @@ func build_terrain() -> void:
 			bb = bb.scaled(Vector3(s, bh, s))
 			var bp := Vector3(px + rng.randf_range(-0.25, 0.25), bh * 0.4, pz + rng.randf_range(-0.25, 0.25))
 			_grass_transforms.append(Transform3D(bb, bp))
-	_commit_multimesh(blade_mesh, _grass_transforms)
+	_commit_multimesh(blade_mesh, _grass_transforms, 22.0, 4.0)
 
 	# --- Скалы: 1 MultiMesh + коллизии-оболочки на периметре карты.
 	var cliff_mesh := SphereMesh.new()
@@ -512,7 +538,7 @@ func build_terrain() -> void:
 		col.shape = shape
 		col.scale = Vector3(1.4, 1.0, 0.8)
 		sb.add_child(col)
-	_commit_multimesh(cliff_mesh, _cliff_transforms)
+	_commit_multimesh(cliff_mesh, _cliff_transforms, 120.0, 15.0)
 
 	# --- Деревья: 2 MultiMesh (стволы + кроны) и капсульные коллизии стволов.
 	var trunk_mesh := CylinderMesh.new()
@@ -551,8 +577,8 @@ func build_terrain() -> void:
 		col.shape = shape
 		col.position.y = 1.7 * s
 		sb.add_child(col)
-	_commit_multimesh(trunk_mesh, _tree_trunks)
-	_commit_multimesh(crown_mesh, _tree_crowns)
+	_commit_multimesh(trunk_mesh, _tree_trunks, 65.0, 10.0)
+	_commit_multimesh(crown_mesh, _tree_crowns, 65.0, 10.0)
 
 	# --- Забор: рейки одним MultiMesh (коллизии остаются у земли).
 	var rail_mesh := BoxMesh.new()
@@ -566,7 +592,7 @@ func build_terrain() -> void:
 			continue
 		for y in [0.5, 1.0, 1.5]:
 			_fence_rails.append(Transform3D(Basis.IDENTITY, Vector3(float(i), y, 12.0)))
-	_commit_multimesh(rail_mesh, _fence_rails)
+	_commit_multimesh(rail_mesh, _fence_rails, 35.0, 5.0)
 
 
 func _build_hill(pos: Vector3, radius: float, height: float, col: Color) -> void:

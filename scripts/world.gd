@@ -93,6 +93,10 @@ func _ready() -> void:
 
 	is_world_ready = true
 
+	# Debug overlay — FPS/DC/Primitives в реальном времени.
+	if debug_mode and OS.is_debug_build():
+		_spawn_perf_overlay()
+
 
 func debug_state() -> void:
 	if not debug_mode or not OS.is_debug_build():
@@ -105,9 +109,10 @@ func debug_state() -> void:
 
 
 func _connect_signals() -> void:
-	# Только владельческие коннекты уровня (жизненный цикл игрока).
-	player.died.connect(_on_player_died)
-	player.dash_started.connect(_on_dash_started)
+	# Все коннекты через шину — единый источник сигналов.
+	if is_instance_valid(EventBus):
+		EventBus.player_died.connect(_on_player_died)
+		EventBus.player_dash_started.connect(_on_dash_started)
 
 
 # ------------------------------------------------------------------ 3D-системы
@@ -181,8 +186,9 @@ func _spawn_player() -> void:
 func _spawn_enemies() -> void:
 	enemies = actor_spawner.spawn_enemies()
 	# Босс-бар реактивно управляется шиной (EventBus.enemy_damaged).
-	for e in enemies:
-		e.died.connect(_on_enemy_died)
+	# Смерть врага — через шину, а не прямые коннекты.
+	if is_instance_valid(EventBus):
+		EventBus.enemy_died.connect(_on_enemy_died)
 
 
 # ------------------------------------------------------------------ бой и интерфейс
@@ -225,6 +231,7 @@ func _on_camera_impulse(_direction: Vector3, strength: float) -> void:
 
 
 func _on_dash_started(_direction: Vector3) -> void:
+	# Toast-подсказка при первом рывке за сцену.
 	if not _toast_flags["dash"]:
 		_toast_flags["dash"] = true
 		ui.show_context_hint("Рывок: I-Frames! Проходишь сквозь атаки роботов.")
@@ -249,7 +256,7 @@ func _process(delta: float) -> void:
 	# Звуки шагов игрока.
 	if is_instance_valid(audio_manager) and is_instance_valid(player) and player.alive:
 		if player.velocity.length() > 1.0:
-			audio_manager.play_step(player.global_position, delta)
+			audio_manager.play_step(player.global_position)
 
 
 ## Аппаратный воксельный взрыв: обломки робота отскакивают от земли на GPU.
@@ -305,6 +312,13 @@ func _spawn_voxel_explosion_gpu(pos: Vector3) -> void:
 		if is_instance_valid(p):
 			p.queue_free()
 	)
+
+
+func _spawn_perf_overlay() -> void:
+	"""Временный debug-overlay: FPS, DC, Primitives, Process/Phys ms."""
+	var overlay_packed := preload("res://scenes/debug/perf_overlay.tscn")
+	var overlay := overlay_packed.instantiate()
+	add_child(overlay)
 
 
 func _unhandled_input(event: InputEvent) -> void:

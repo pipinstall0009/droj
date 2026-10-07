@@ -41,6 +41,9 @@ const CAMERA_PITCH_UP_LIMIT := deg_to_rad(25.0)     # как высоко мож
 
 const MAX_HP := 150.0
 
+## GLB-модель главного героя (интеграция вместо процедурной сборки).
+const PLAYER_MODEL_PATH := "res://assets/models/player/player.glb"
+
 var hp := MAX_HP
 var alive := true
 var dash_cd := 0.0
@@ -147,69 +150,26 @@ func _build_body() -> void:
 	add_child(shape)
 
 	_mesh_root = Node3D.new()
-	# Имя критично: AdvancedCamera3D ищет меш через get_node_or_null("_mesh_root")
-	# для расчёта Auto-Yaw (разворот камеры вслед за корпусом игрока).
+	# Имя критично: AdvancedCamera3D, minimap_radar и PlayerAnimationController
+	# ищут меш через get_node_or_null("_mesh_root") для расчёта Auto-Yaw,
+	# разворота корпуса и покачивания.
 	_mesh_root.name = "_mesh_root"
 	add_child(_mesh_root)
 
-	var coat := StandardMaterial3D.new()
-	coat.albedo_color = Color(0.24, 0.19, 0.15)
-	coat.roughness = 0.85
-	var pants := StandardMaterial3D.new()
-	pants.albedo_color = Color(0.16, 0.16, 0.18)
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.78, 0.62, 0.5)
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.65, 0.67, 0.72)
-	steel.metallic = 0.85
-	steel.roughness = 0.3
-
-	var torso := _box(Vector3(0.5, 0.6, 0.3), coat)
-	torso.name = "torso"
-	torso.position.y = 1.05
-	_mesh_root.add_child(torso)
-	var head := _box(Vector3(0.3, 0.3, 0.3), skin)
-	head.name = "head"
-	head.position.y = 1.55
-	_mesh_root.add_child(head)
-	# Конечности создаём через пивоты: вращение вокруг плеча/бедра,
-	# а не вокруг центра бокса — иначе шаг выглядит как «кувырок».
-	# Имена нужны PlayerAnimationController.
-	for i in 2:
-		var side: float = -1.0 if i == 0 else 1.0
-		var leg_pivot := Node3D.new()
-		leg_pivot.name = "leg_l" if i == 0 else "leg_r"
-		leg_pivot.position = Vector3(0.13 * side, 0.6, 0.0)
-		_mesh_root.add_child(leg_pivot)
-		var leg := _box(Vector3(0.16, 0.6, 0.18), pants)
-		leg.name = "leg_mesh"
-		leg.position.y = -0.3
-		leg_pivot.add_child(leg)
-	for i in 2:
-		var side: float = -1.0 if i == 0 else 1.0
-		var arm_pivot := Node3D.new()
-		arm_pivot.name = "arm_l" if i == 0 else "arm_r"
-		arm_pivot.position = Vector3(0.34 * side, 1.42, 0.0)
-		_mesh_root.add_child(arm_pivot)
-		var arm := _box(Vector3(0.13, 0.55, 0.15), coat)
-		arm.name = "arm_mesh"
-		arm.position.y = -0.27
-		arm_pivot.add_child(arm)
-
-	_sword = _box(Vector3(0.07, 1.15, 0.04), steel)
-	_sword.position = Vector3(0.4, 1.25, 0.0)
-	_sword.rotation.z = 0.55
-	_mesh_root.add_child(_sword)
-
-	var grip_glow := StandardMaterial3D.new()
-	grip_glow.albedo_color = Color(1.0, 0.62, 0.2)
-	grip_glow.emission_enabled = true
-	grip_glow.emission = Color(1.0, 0.55, 0.15)
-	grip_glow.emission_energy_multiplier = 3.0
-	var grip := _box(Vector3(0.08, 0.16, 0.08), grip_glow)
-	grip.position = Vector3(0.4, 0.62, 0.0)
-	grip.rotation.z = 0.55
-	_mesh_root.add_child(grip)
+	# Интеграция GLB-модели главного героя вместо процедурной сборки.
+	# Модель (Meshy) уже отмасштабирована до человеческого роста (~1.9 м):
+	# корень GLB имеет scale=1, а узел Mesh внутри — scale~0.000116. По данным
+	# AABB ноги модели находятся на Y = -0.952 относительно корня GLB, поэтому
+	# экземпляр поднимается на +0.952, чтобы ступни стояли на земле (Y = 0).
+	# Аниматор (PlayerAnimationController) колеблет только сам _mesh_root
+	# (position.y / rotation.x), а фиксированный подъём живёт на экземпляре.
+	var model: Node3D = preload(PLAYER_MODEL_PATH).instantiate() as Node3D
+	model.name = "PlayerModel"
+	model.position.y = 0.952
+	# GLB-конвенция: модель смотрит в -Z — совпадает с направлением движения
+	# и камеры (код использует -global_transform.basis.z). Масштаб 1.0 уже даёт
+	# правильный человеческий размер, поворот по умолчанию 0.
+	_mesh_root.add_child(model)
 
 	var aura := OmniLight3D.new()
 	aura.light_color = Color(0.65, 0.75, 0.95)
@@ -440,6 +400,9 @@ func _start_dash() -> void:
 	_invuln_timer = DASH_IFRAMES
 	collision_mask = 1
 	dash_started.emit(wish)
+	# Шина: аудио-триггер, комбат-эффекты, логирование.
+	if is_instance_valid(EventBus):
+		EventBus.player_dash_started.emit(wish)
 	BugTracker.step("Player DASH initiated. Direction: (%.2f, %.2f). I-Frames active for %.0f ms." % [wish.x, wish.z, DASH_IFRAMES * 1000.0])
 
 
@@ -533,6 +496,11 @@ func heal(amount: float) -> void:
 
 
 func _sword_tween(target_z: float) -> void:
+	# Меч входит в состав GLB-модели (единый объединённый меш), отдельного
+	# анимируемого узла нет. Публичный API (вызывается combat-контроллером через
+	# animate_sword) сохранён, но безопасно вырождается в no-op.
+	if _sword == null:
+		return
 	var tw := create_tween()
 	tw.tween_property(_sword, "rotation:z", target_z, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 
