@@ -90,6 +90,9 @@ func _update_enemy_cache(delta: float) -> void:
 	for node in get_tree().get_nodes_in_group("enemies"):
 		if is_instance_valid(node):
 			_enemies.append(node)
+	# Радар перерисовывается при каждом обновлении кэша (10 Гц) — иначе
+	# позиции врагов и разворот игрока замирают до первого draw.
+	queue_redraw()
 
 
 ## Отрисовка радарного канваса через GPU (CanvasItem.draw_*).
@@ -109,7 +112,7 @@ func _on_radar_draw() -> void:
 	
 	# Игрок (белый треугольник).
 	if _player_ref != null and _player_ref.alive:
-		var dir := -_player_ref._mesh_root.global_transform.basis.z
+		var dir := _player_ref.get_facing_direction()
 		var angle := atan2(dir.x, dir.z)
 		_draw_player_triangle(center, 6.0, angle, Color.WHITE)
 
@@ -120,4 +123,4 @@ func _draw_player_triangle(center: Vector2, size: float, angle: float, color: Co
 		center + Vector2(cos(angle + 2.5), sin(angle + 2.5)) * size,
 		center + Vector2(cos(angle - 2.5), sin(angle - 2.5)) * size
 	])
-	draw_colored_polygon(points, color)
+	draw_primitive(points, color)

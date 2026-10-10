@@ -10,8 +10,8 @@ const TOTAL_ENEMIES := 8
 @onready var world_node: Node3D = $World
 @onready var actors_node: Node3D = $Actors
 @onready var ui: UIDirector = $UI
-@onready var world_builder: Node = $WorldBuilder
-@onready var actor_spawner: Node = $ActorSpawner
+@onready var world_builder: WorldBuilder = $WorldBuilder
+@onready var actor_spawner: ActorSpawner = $ActorSpawner
 
 var player: AdvancedPlayerController
 var enemies: Array[Enemy] = []
@@ -24,13 +24,17 @@ var _toast_flags := { "dash": false }
 var camera_ref: AdvancedCamera3D
 
 # Новые 3D-системы.
-var audio_manager
-var animation_controller
-var loot_manager
-var minimap
-var post_fx
+var audio_manager: Audio3DManager
+var loot_manager: LootSystem
+var minimap: MinimapRadar
+var post_fx: PostProcessingFX
 
 var _lamp_timer := 0.0
+
+# Кэш ресурсов воксельного взрыва (создаются один раз, переиспользуются).
+var _explosion_mesh_gray: BoxMesh
+var _explosion_mesh_hot: BoxMesh
+var _explosion_process_material: ParticleProcessMaterial
 
 # Debug mode — отключить перед релизом.
 @export var debug_mode: bool = true
@@ -123,12 +127,8 @@ func _setup_3d_systems() -> void:
 	add_child(audio_manager)
 	audio_manager.load_audio_assets()
 	
-	# Анимации игрока.
-	animation_controller = PlayerAnimationController.new(player)
-	animation_controller.name = "PlayerAnimationController"
-	player.add_child(animation_controller)
-	# Контроллер игрока сам управляет позами — отдаём ему ссылку.
-	player.set(&"_anim", animation_controller)
+	# Анимации игрока: PlayerAnimationController создаётся и настраивается
+	# в AdvancedPlayerController._ready() — здесь дублировать нельзя.
 	
 	# Лут.
 	loot_manager = LootSystem.new()
@@ -253,14 +253,18 @@ func _process(delta: float) -> void:
 			if is_instance_valid(light):
 				light.light_energy = light.light_energy * randf_range(0.86, 1.14)
 	
-	# Звуки шагов игрока.
-	if is_instance_valid(audio_manager) and is_instance_valid(player) and player.alive:
+	# Звуки шагов игрока — только на земле (не в воздухе при рывке/падении).
+	if is_instance_valid(audio_manager) and is_instance_valid(player) and player.alive and player.is_on_floor():
 		if player.velocity.length() > 1.0:
 			audio_manager.play_step(player.global_position)
 
 
 ## Аппаратный воксельный взрыв: обломки робота отскакивают от земли на GPU.
+## Меши и материал частиц переиспользуются — на каждый взрыв создаётся только
+## лёгкий узел GPUParticles3D (ноль аллокаций ресурсов в горячем пути боя).
 func _spawn_voxel_explosion_gpu(pos: Vector3) -> void:
+	_ensure_explosion_resources()
+
 	var p := GPUParticles3D.new()
 	p.name = "VoxelExplosion_GPU"
 	p.position = pos + Vector3(0.0, 1.0, 0.0)
@@ -269,41 +273,8 @@ func _spawn_voxel_explosion_gpu(pos: Vector3) -> void:
 	p.amount = 32
 	p.lifetime = 1.5
 	p.explosiveness = 1.0
-
-	var voxel_mesh := BoxMesh.new()
-	voxel_mesh.size = Vector3(0.25, 0.25, 0.25)
-
-	var shard_mat := StandardMaterial3D.new()
-	shard_mat.albedo_color = Color(0.14, 0.15, 0.18) if randf() > 0.4 else Color(1.0, 0.22, 0.12)
-	shard_mat.metallic = 0.8
-	shard_mat.roughness = 0.4
-	shard_mat.emission_enabled = true
-	shard_mat.emission = Color(1.0, 0.2, 0.05) if shard_mat.albedo_color.r > 0.5 else Color.BLACK
-	shard_mat.emission_energy_multiplier = 4.0
-	shard_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-
-	voxel_mesh.material = shard_mat
-	p.draw_pass_1 = voxel_mesh
-
-	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3.UP
-	pm.spread = 180.0
-	pm.gravity = Vector3(0.0, -14.0, 0.0)
-	pm.initial_velocity_min = 4.0
-	pm.initial_velocity_max = 8.0
-	pm.angular_velocity_min = 45.0
-	pm.angular_velocity_max = 180.0
-	pm.scale_min = 0.6
-	pm.scale_max = 1.3
-	pm.damping_min = 0.5
-	pm.damping_max = 1.5
-
-	# Физические отскоки на чипе видеокарты (лечение Physics Overload).
-	pm.collision_mode = ParticleProcessMaterial.COLLISION_RIGID
-	pm.collision_friction = 0.35
-	pm.collision_bounce = 0.4
-
-	p.process_material = pm
+	p.draw_pass_1 = _explosion_mesh_hot if randf() > 0.4 else _explosion_mesh_gray
+	p.process_material = _explosion_process_material
 	actors_node.add_child(p)
 
 	# Безопасный таймер: валидация ссылки перед удалением (защита от Ctrl+R
@@ -312,6 +283,55 @@ func _spawn_voxel_explosion_gpu(pos: Vector3) -> void:
 		if is_instance_valid(p):
 			p.queue_free()
 	)
+
+
+## Ленивая инициализация ресурсов взрыва: два варианта меша обломков
+## (холодный серый и горячий красный) и общий ParticleProcessMaterial.
+func _ensure_explosion_resources() -> void:
+	if _explosion_process_material != null:
+		return
+
+	var gray_mat := StandardMaterial3D.new()
+	gray_mat.albedo_color = Color(0.14, 0.15, 0.18)
+	gray_mat.metallic = 0.8
+	gray_mat.roughness = 0.4
+	gray_mat.emission_enabled = true
+	gray_mat.emission = Color.BLACK
+	gray_mat.emission_energy_multiplier = 4.0
+	gray_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+
+	_explosion_mesh_gray = BoxMesh.new()
+	_explosion_mesh_gray.size = Vector3(0.25, 0.25, 0.25)
+	_explosion_mesh_gray.set_surface_material(0, gray_mat)
+
+	var hot_mat := StandardMaterial3D.new()
+	hot_mat.albedo_color = Color(1.0, 0.22, 0.12)
+	hot_mat.metallic = 0.8
+	hot_mat.roughness = 0.4
+	hot_mat.emission_enabled = true
+	hot_mat.emission = Color(1.0, 0.2, 0.05)
+	hot_mat.emission_energy_multiplier = 4.0
+	hot_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+
+	_explosion_mesh_hot = BoxMesh.new()
+	_explosion_mesh_hot.size = Vector3(0.25, 0.25, 0.25)
+	_explosion_mesh_hot.set_surface_material(0, hot_mat)
+
+	_explosion_process_material = ParticleProcessMaterial.new()
+	_explosion_process_material.direction = Vector3.UP
+	_explosion_process_material.spread = 180.0
+	_explosion_process_material.gravity = Vector3(0.0, -14.0, 0.0)
+	_explosion_process_material.initial_velocity_min = 4.0
+	_explosion_process_material.initial_velocity_max = 8.0
+	_explosion_process_material.angular_velocity_min = 45.0
+	_explosion_process_material.angular_velocity_max = 180.0
+	_explosion_process_material.scale_min = 0.6
+	_explosion_process_material.scale_max = 1.3
+	_explosion_process_material.damping_min = 0.5
+	_explosion_process_material.damping_max = 1.5
+	_explosion_process_material.collision_mode = ParticleProcessMaterial.COLLISION_RIGID
+	_explosion_process_material.collision_friction = 0.35
+	_explosion_process_material.collision_bounce = 0.4
 
 
 func _spawn_perf_overlay() -> void:

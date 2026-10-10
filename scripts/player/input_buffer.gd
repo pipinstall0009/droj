@@ -23,9 +23,10 @@ func push(action: String) -> void:
 ## Очищает просроченные команды (по TTL).
 func purge_stale_commands() -> void:
 	var now_ms := Time.get_ticks_msec()
-	for cmd in _buffer.duplicate():
-		if now_ms - int(cmd["at_ms"]) > INPUT_BUFFER_TTL_MS:
-			_buffer.erase(cmd)
+	# Обратный обход без duplicate(): удаление по индексу не сдвигает хвост.
+	for i in range(_buffer.size() - 1, -1, -1):
+		if now_ms - int(_buffer[i]["at_ms"]) > INPUT_BUFFER_TTL_MS:
+			_buffer.remove_at(i)
 
 
 ## Выбирает команду с наивысшим приоритетом: DASH > ATTACK.

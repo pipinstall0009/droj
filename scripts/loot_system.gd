@@ -102,16 +102,13 @@ class LootItem extends Node3D:
 	var loot_type: LootType
 	var collected := false
 	var _mesh: MeshInstance3D
-	var _light: OmniLight3D
 	var _bob_timer := 0.0
 	
 	func setup(type: LootType, position: Vector3) -> void:
 		loot_type = type
-		position = position
 		global_position = position
 		
 		_create_mesh()
-		_create_light()
 	
 	func _create_mesh() -> void:
 		_mesh = MeshInstance3D.new()
@@ -128,7 +125,7 @@ class LootItem extends Node3D:
 				mat_potion.emission = Color(1.0, 0.2, 0.15)
 				mat_potion.emission_energy_multiplier = 2.0
 				_mesh.mesh = sphere
-				sphere.material = mat_potion
+				_mesh.set_surface_material(0, mat_potion)
 			
 			LootType.COIN:
 				# Золотой диск.
@@ -141,7 +138,7 @@ class LootItem extends Node3D:
 				mat_coin.metallic = 0.9
 				mat_coin.roughness = 0.2
 				_mesh.mesh = disc
-				disc.material = mat_coin
+				_mesh.set_surface_material(0, mat_coin)
 			
 			LootType.GEM:
 				# Зелёный кристалл.
@@ -153,27 +150,13 @@ class LootItem extends Node3D:
 				mat_gem.emission = Color(0.2, 1.0, 0.4)
 				mat_gem.emission_energy_multiplier = 3.0
 				_mesh.mesh = crystal
-				crystal.material = mat_gem
+				_mesh.set_surface_material(0, mat_gem)
 		
 		_mesh.position.y = 0.3
 		add_child(_mesh)
-	
-	func _create_light() -> void:
-		_light = OmniLight3D.new()
-		_light.light_color = Color(1.0, 1.0, 1.0)
-		_light.light_energy = 0.5
-		_light.omni_range = 3.0
-		_light.position.y = 0.5
-		add_child(_light)
 	
 	func _process(delta: float) -> void:
 		_bob_timer += delta * 2.0
 		if _mesh != null:
 			_mesh.position.y = 0.3 + sin(_bob_timer) * 0.1
 			_mesh.rotation.y += delta * 1.5
-	
-	func _exit_tree() -> void:
-		if is_instance_valid(_mesh):
-			_mesh.free()
-		if is_instance_valid(_light):
-			_light.free()

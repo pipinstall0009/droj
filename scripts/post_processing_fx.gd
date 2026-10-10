@@ -32,7 +32,12 @@ var _target_dof: float = 0.0
 var _target_chroma: float = 0.002
 var _target_grain: float = 0.03
 var _target_vignette: float = 0.4
-var _tween_fx: Tween = null
+
+# Текущие значения шейдер-параметров (кэш вместо get_shader_parameter каждый кадр).
+var _current_dof: float = 0.0
+var _current_chroma: float = 0.002
+var _current_grain: float = 0.03
+var _current_vignette: float = 0.4
 
 ## Расстояние от камеры до полноэкранного квада постпроцесса.
 ## Должно быть в пределах near/far, иначе квад отсечётся.
@@ -205,21 +210,25 @@ void fragment() {
 
 
 func _set_dof(strength: float) -> void:
+	_current_dof = strength
 	if _fx_shader_material != null:
 		_fx_shader_material.set_shader_parameter("dof_strength", strength)
 
 
 func _set_chromatic_aberration(strength: float) -> void:
+	_current_chroma = strength
 	if _fx_shader_material != null:
 		_fx_shader_material.set_shader_parameter("chromatic_aberration", strength)
 
 
 func _set_film_grain(amount: float) -> void:
+	_current_grain = amount
 	if _fx_shader_material != null:
 		_fx_shader_material.set_shader_parameter("film_grain", amount)
 
 
 func _set_vignette(intensity: float) -> void:
+	_current_vignette = intensity
 	if _fx_shader_material != null:
 		_fx_shader_material.set_shader_parameter("vignette_intensity", intensity)
 
@@ -308,45 +317,31 @@ func _apply_tier() -> void:
 
 
 ## Плавный tween параметров к целевым значениям (без рывков).
+## Источник текущих значений — локальный кэш, а не get_shader_parameter()
+## (чтение uniform'а из GPU-материала каждый кадр — лишняя синхронизация).
 func _apply_tween_fx(delta: float) -> void:
 	var lerp_speed := 4.0 * delta
 	
-	# DoF.
-	var current_dof: float = 0.0
-	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("dof_strength"):
-		current_dof = _fx_shader_material.get_shader_parameter("dof_strength") as float
-	var new_dof: float = lerpf(current_dof, _target_dof, lerp_speed)
+	var new_dof := lerpf(_current_dof, _target_dof, lerp_speed)
 	if absf(new_dof - _target_dof) < 0.001:
 		new_dof = _target_dof
-	if new_dof != current_dof:
+	if absf(new_dof - _current_dof) > 0.000001:
 		_set_dof(new_dof)
 	
-	# Chromatic Aberration.
-	var current_chroma: float = 0.002
-	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("chromatic_aberration"):
-		current_chroma = _fx_shader_material.get_shader_parameter("chromatic_aberration") as float
-	var new_chroma: float = lerpf(current_chroma, _target_chroma, lerp_speed)
+	var new_chroma := lerpf(_current_chroma, _target_chroma, lerp_speed)
 	if absf(new_chroma - _target_chroma) < 0.00001:
 		new_chroma = _target_chroma
-	if absf(new_chroma - current_chroma) > 0.00001:
+	if absf(new_chroma - _current_chroma) > 0.000001:
 		_set_chromatic_aberration(new_chroma)
 	
-	# Film Grain.
-	var current_grain: float = 0.03
-	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("film_grain"):
-		current_grain = _fx_shader_material.get_shader_parameter("film_grain") as float
-	var new_grain: float = lerpf(current_grain, _target_grain, lerp_speed)
+	var new_grain := lerpf(_current_grain, _target_grain, lerp_speed)
 	if absf(new_grain - _target_grain) < 0.001:
 		new_grain = _target_grain
-	if absf(new_grain - current_grain) > 0.001:
+	if absf(new_grain - _current_grain) > 0.000001:
 		_set_film_grain(new_grain)
 	
-	# Vignette.
-	var current_vig: float = 0.4
-	if _fx_shader_material != null and _fx_shader_material.has_shader_parameter("vignette_intensity"):
-		current_vig = _fx_shader_material.get_shader_parameter("vignette_intensity") as float
-	var new_vig: float = lerpf(current_vig, _target_vignette, lerp_speed)
+	var new_vig := lerpf(_current_vignette, _target_vignette, lerp_speed)
 	if absf(new_vig - _target_vignette) < 0.001:
 		new_vig = _target_vignette
-	if absf(new_vig - current_vig) > 0.001:
+	if absf(new_vig - _current_vignette) > 0.000001:
 		_set_vignette(new_vig)

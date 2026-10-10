@@ -1,15 +1,19 @@
 extends Node
+class_name WorldBuilder
 ## «ВЕДМАК 90» — world_builder.gd: строит ночной low-poly ландшафт, деревню,
 ## окружение и связанную с построением графику (небо, освещение, коллизии GPU).
 ## Отвечает ТОЛЬКО за мир/окружение; игрока и врагов НЕ создаёт.
+
+# Половина стороны карты (±90 м): экспансия до 180×180.
+const WORLD_EXTENT: float = 180.0
 
 # Буферы для MultiMesh (одна геометрия → 1 draw call на тип).
 var _tree_trunks: Array[Transform3D] = []
 var _tree_crowns: Array[Transform3D] = []
 var _rock_transforms: Array[Transform3D] = []
 var _grass_transforms: Array[Transform3D] = []
-var _cliff_transforms: Array[Transform3D] = []
 var _fence_rails: Array[Transform3D] = []
+var _cliff_transforms: Array[Transform3D] = []
 
 var _lamp_lights: Array[OmniLight3D] = []
 
@@ -178,8 +182,8 @@ func build_ground() -> void:
 	# Толщина 2.0 м: физический движок гарантированно фиксирует столкновение,
 	# игрок не проваливается под карту при микро-задержке инициализации сервера.
 	box.size = Vector3(90.0, 2.0, 90.0)
-	box.material = soil
 	mesh.mesh = box
+	mesh.set_surface_material(0, soil)
 	mesh.position.y = -1.0
 	ground.add_child(mesh)
 
@@ -201,8 +205,8 @@ func build_ground() -> void:
 		var road := MeshInstance3D.new()
 		var rb := BoxMesh.new()
 		rb.size = cfg.size
-		rb.material = road_mat
 		road.mesh = rb
+		road.set_surface_material(0, road_mat)
 		road.position = cfg.pos
 		_world_node.add_child(road)
 
@@ -211,20 +215,27 @@ func build_village() -> void:
 	# --- Избы (корпус + двускатная крыша) с коллизиями.
 	_build_house(Vector3(-7.0, 0.0, -5.0), 0.0)
 	_build_house(Vector3(8.0, 0.0, -9.0), PI * 0.25)
+	# Добавляем третью избу для разнообразия
+	_build_house(Vector3(-3.0, 0.0, 10.0), PI * 0.75)
 
 	# --- Фонарные столбы (ртутный свет, мигание) вдоль дорог.
-	for pos in [Vector3(-9, 0, -3), Vector3(0, 0, 5), Vector3(9, 0, 3), Vector3(5, 0, -9), Vector3(-5, 0, -11)]:
+	for pos in [Vector3(-9, 0, -3), Vector3(0, 0, 5), Vector3(9, 0, 3), Vector3(5, 0, -9), Vector3(-5, 0, -11), Vector3(12, 0, 0)]:
 		_build_lamp(pos)
 
 	# --- Костры в бочках — тёплые пятна света среди холода.
-	for pos in [Vector3(-11, 0, 4), Vector3(11, 0, -4), Vector3(0, 0, 11)]:
+	for pos in [Vector3(-11, 0, 4), Vector3(11, 0, -4), Vector3(0, 0, 11), Vector3(-6, 0, -9)]:
 		_build_fire_barrel(pos)
 
 	# Деревья и забор собираются через MultiMesh в build_terrain().
 
 	# --- Ящики и бочки у изб.
-	for pos in [Vector3(-5, 0, -3), Vector3(9.5, 0, -7.5), Vector3(6.5, 0, -10.5)]:
+	for pos in [Vector3(-5, 0, -3), Vector3(9.5, 0, -7.5), Vector3(6.5, 0, -10.5), Vector3(-2, 0, 12)]:
 		_build_crate(pos)
+	
+	# --- Дополнительные детали: камни, брёвна, мусор
+	_build_rock_cluster(Vector3(3, 0, -8))
+	_build_log_pile(Vector3(-10, 0, 0))
+	_build_debris(Vector3(4, 0, 7))
 
 
 func _build_house(pos: Vector3, yaw: float) -> void:
@@ -240,16 +251,16 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	var walls := MeshInstance3D.new()
 	var wb := BoxMesh.new()
 	wb.size = Vector3(4.2, 2.6, 3.6)
-	wb.material = wall_mat
 	walls.mesh = wb
+	walls.set_surface_material(0, wall_mat)
 	walls.position.y = 1.3
 	body.add_child(walls)
 	# Крыша (низкополигональная призма).
 	var roof := MeshInstance3D.new()
 	var prism := PrismMesh.new()
 	prism.size = Vector3(4.6, 1.4, 4.0)
-	prism.material = roof_mat
 	roof.mesh = prism
+	roof.set_surface_material(0, roof_mat)
 	roof.position.y = 2.9
 	body.add_child(roof)
 	# Свет в окне — жёлтый прямоугольник с эмиссией.
@@ -258,8 +269,8 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	var win := MeshInstance3D.new()
 	var wnb := BoxMesh.new()
 	wnb.size = Vector3(0.55, 0.5, 0.05)
-	wnb.material = win_mat
 	win.mesh = wnb
+	win.set_surface_material(0, win_mat)
 	win.position = Vector3(0.0, 1.4, -1.81)
 	body.add_child(win)
 
@@ -304,8 +315,8 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	cm.bottom_radius = 0.1
 	cm.height = 3.4
 	cm.radial_segments = 8
-	cm.material = metal
 	shaft.mesh = cm
+	shaft.set_surface_material(0, metal)
 	shaft.position.y = 1.7
 	pole.add_child(shaft)
 
@@ -318,8 +329,8 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	sp.height = 0.44
 	sp.radial_segments = 6
 	sp.rings = 4
-	sp.material = lamp_mat
 	lamp.mesh = sp
+	lamp.set_surface_material(0, lamp_mat)
 	lamp.position.y = 3.35
 	pole.add_child(lamp)
 
@@ -364,8 +375,8 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	bm.bottom_radius = 0.45
 	bm.height = 0.95
 	bm.radial_segments = 8
-	bm.material = rust
 	b.mesh = bm
+	b.set_surface_material(0, rust)
 	b.position.y = 0.48
 	barrel.add_child(b)
 
@@ -378,8 +389,8 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	es.rings = 3
 	var ember_mat := _get_or_create_material(&"barrel_ember", Color(1.0, 0.45, 0.1),
 			1.0, 0.0, Color(1.0, 0.4, 0.08), 3.0)
-	es.material = ember_mat
 	ember.mesh = es
+	ember.set_surface_material(0, ember_mat)
 	ember.position.y = 1.0
 	barrel.add_child(ember)
 
@@ -434,8 +445,8 @@ func _build_crate(pos: Vector3) -> void:
 	var m := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.9, 0.9, 0.9)
-	bm.material = wood
 	m.mesh = bm
+	m.set_surface_material(0, wood)
 	m.position.y = 0.45
 	crate.add_child(m)
 	var col := CollisionShape3D.new()
@@ -444,6 +455,81 @@ func _build_crate(pos: Vector3) -> void:
 	col.shape = shape
 	col.position.y = 0.45
 	crate.add_child(col)
+
+
+# ------------------------------------------------------------------ дополнительные детали деревни
+
+func _build_rock_cluster(pos: Vector3) -> void:
+	"""Группа камней разного размера."""
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(pos)
+	for i in range(3):
+		var rock := StaticBody3D.new()
+		var offset := Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0))
+		rock.position = pos + offset
+		_world_node.add_child(rock)
+		
+		var mat := _get_or_create_material(
+			&"rock_" + str(i),
+			Color(0.28 + rng.randf() * 0.08, 0.27 + rng.randf() * 0.06, 0.25 + rng.randf() * 0.05),
+			0.95
+		)
+		var m := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		var s := rng.randf_range(0.2, 0.5)
+		sm.radius = s
+		sm.height = s * 0.7
+		sm.radial_segments = 5
+		sm.rings = 3
+		m.mesh = sm
+		m.set_surface_material(0, mat)
+		m.position.y = s * 0.35
+		m.rotation.z = rng.randf_range(-0.3, 0.3)
+		rock.add_child(m)
+		
+		var col := CollisionShape3D.new()
+		var shape := SphereShape3D.new()
+		shape.radius = s * 0.8
+		col.shape = shape
+		col.position.y = s * 0.35
+		rock.add_child(col)
+
+
+func _build_log_pile(pos: Vector3) -> void:
+	"""Стопка брёвен."""
+	var wood_mat := _get_or_create_material(&"log_wood", Color(0.28, 0.2, 0.12), 1.0)
+	for i in range(3):
+		var log := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.radius = 0.15
+		cyl.height = 2.0
+		log.mesh = cyl
+		log.set_surface_material(0, wood_mat)
+		log.position = Vector3(pos.x, 0.15 + i * 0.25, pos.z)
+		log.rotation.z = PI * 0.5
+		log.rotation.y = i * 0.3
+		_world_node.add_child(log)
+
+
+func _build_debris(pos: Vector3) -> void:
+	"""Разбросанный мусор: щепки, ветки."""
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(pos) + 999
+	for i in range(5):
+		var debris := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		var s := rng.randf_range(0.05, 0.15)
+		box.size = Vector3(s * rng.randf_range(1.0, 3.0), s * 0.3, s * rng.randf_range(1.0, 2.0))
+		box.material = _get_or_create_material(
+			&"debris_" + str(i),
+			Color(0.25 + rng.randf() * 0.1, 0.18 + rng.randf() * 0.08, 0.1 + rng.randf() * 0.05),
+			1.0
+		)
+		debris.mesh = box
+		var offset := Vector3(rng.randf_range(-1.5, 1.5), s * 0.15, rng.randf_range(-1.5, 1.5))
+		debris.position = pos + offset
+		debris.rotation = Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, TAU), rng.randf_range(-0.5, 0.5))
+		_world_node.add_child(debris)
 
 
 # ------------------------------------------------------------------ рельеф и растительность
@@ -478,7 +564,6 @@ func build_terrain() -> void:
 	var rock_mat := StandardMaterial3D.new()
 	rock_mat.albedo_color = Color(0.25, 0.26, 0.28)
 	rock_mat.roughness = 0.95
-	rock_mesh.material = rock_mat
 	for i in range(16):
 		var ang := rng.randf_range(0.0, TAU)
 		var rad := rng.randf_range(4.0, 20.0)
@@ -496,7 +581,6 @@ func build_terrain() -> void:
 	blade_mesh.height = 0.8
 	blade_mesh.radial_segments = 5
 	var grass_mat := _make_wind_material(Color(0.12, 0.22, 0.11))
-	blade_mesh.material = grass_mat
 	for i in range(36):
 		var ang := rng.randf_range(0.0, TAU)
 		var rad := rng.randf_range(2.0, 24.0)
@@ -521,7 +605,6 @@ func build_terrain() -> void:
 	var cliff_mat := StandardMaterial3D.new()
 	cliff_mat.albedo_color = Color(0.16, 0.17, 0.19)
 	cliff_mat.roughness = 1.0
-	cliff_mesh.material = cliff_mat
 	for i in range(14):
 		var ang := TAU * float(i) / 14.0
 		var p := Vector3(cos(ang) * 41.0, 0.0, sin(ang) * 41.0)
@@ -549,7 +632,6 @@ func build_terrain() -> void:
 	var trunk_mat := StandardMaterial3D.new()
 	trunk_mat.albedo_color = Color(0.2, 0.13, 0.08)
 	trunk_mat.roughness = 1.0
-	trunk_mesh.material = trunk_mat
 	var crown_mesh := SphereMesh.new()
 	crown_mesh.radius = 1.25
 	crown_mesh.height = 2.2
@@ -586,7 +668,6 @@ func build_terrain() -> void:
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.24, 0.17, 0.1)
 	wood.roughness = 1.0
-	rail_mesh.material = wood
 	for i in range(-12, 13, 3):
 		if i == 0:
 			continue

@@ -24,6 +24,12 @@ const MAGNET_RADIUS := 4.0
 # Уникальный ID для каждой атаки (защита от двойного урона).
 static var _attack_id_counter: int = 0
 
+# --- Combat Juice (Hitstop + Screen Flash) ---
+const HITSTOP_BASE_DURATION: float = 0.06
+const HITSTOP_COMBO_MULTIPLIER: float = 1.3  # Each combo step increases hitstop
+const SCREEN_FLASH_DURATION: float = 0.08
+const SCREEN_FLASH_INTENSITY: float = 0.3
+
 var combo_step := 0
 var attack_ready_cd := 0.0
 
@@ -102,6 +108,7 @@ func resolve_hits() -> void:
 	var forward := _player.get_facing_direction()
 	var origin := _player.get_player_position()
 	var hit_any := false
+	var total_damage := 0.0
 	# Генерируем уникальный ID для этой атаки.
 	var this_attack_id: int = _attack_id_counter
 	_attack_id_counter += 1
@@ -118,8 +125,10 @@ func resolve_hits() -> void:
 			continue
 		if dist > 0.01 and forward.angle_to(to_enemy / dist) > ATTACK_HALF_ANGLE:
 			continue
+		var damage: float = BASE_DAMAGE[combo_step - 1]
+		total_damage += damage
 		enemy.take_damage(
-			BASE_DAMAGE[combo_step - 1],
+			damage,
 			origin,
 			float(combo_step),
 			this_attack_id
@@ -128,8 +137,13 @@ func resolve_hits() -> void:
 		EventBus.camera_impulse_requested.emit(forward, 0.4)
 		# Событийно-ориентированный импакт: шина сама раздаёт Hit-Stop
 		# (GameManager слушает player_strike_landed и строит Priority Stack).
-		EventBus.player_strike_landed.emit(enemy, 0.0)
+		# Передаём реальный урон для вариативного hitstop.
+		EventBus.player_strike_landed.emit(enemy, damage)
 		hit_any = true
+	
+	# Apply combo-based hitstop after all hits
+	if hit_any:
+		_apply_combat_juice(total_damage)
 
 
 ## Магнитный доводчик разворота (Strike Magnetism): перед ударом цель yaw
@@ -158,4 +172,20 @@ func execute_strike_magnetism() -> void:
 			# Мгновенный доворот КОРПУСА к цели (камеру не ломаем — она от мыши).
 			# После удара корпус плавно вернётся к направлению взгляда (AIM_LERP).
 			_player.apply_facing_yaw(atan2(dir_to_target.x, dir_to_target.z))
-			BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
+		BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
+
+## Применяет «сочность» боя: вариативный hitstop + визуальная обратная связь.
+func _apply_combat_juice(total_damage: float) -> void:
+	# Combo-based hitstop: deeper freeze for higher combos
+	var combo_multiplier: float = 1.0 + (combo_step - 1) * HITSTOP_COMBO_MULTIPLIER
+	var hitstop_duration: float = HITSTOP_BASE_DURATION * combo_multiplier
+	# Scale hitstop by damage for more impact on heavy hits
+	hitstop_duration *= clampf(total_damage / 50.0, 0.5, 2.0)
+	# Trigger hitstop through GameManager
+	if is_instance_valid(GameManager):
+		GameManager.apply_hitstop(hitstop_duration, clampf(0.15 - (combo_step * 0.03), 0.05, 0.15))
+	
+	# Camera impulse scales with combo
+	if is_instance_valid(EventBus):
+		var impulse_strength: float = 0.3 + (combo_step * 0.15)
+		EventBus.camera_impulse_requested.emit(Vector3.ZERO, impulse_strength)

@@ -11,6 +11,9 @@ signal state_changed(new_state: String)
 
 enum GameState { BOOT, MAIN_MENU, GAMEPLAY, PAUSE_MENU, GAME_OVER }
 
+# Имена состояний по индексу enum — без аллокации GameState.keys() на переход.
+const STATE_NAMES: Array[String] = ["BOOT", "MAIN_MENU", "GAMEPLAY", "PAUSE_MENU", "GAME_OVER"]
+
 var state: GameState = GameState.BOOT
 
 
@@ -24,9 +27,9 @@ func _ready() -> void:
 func change_state(new_state: GameState) -> void:
 	if state == new_state:
 		return
-	var old_name: String = GameState.keys()[state]
+	var old_name: String = STATE_NAMES[state]
 	state = new_state
-	var new_name: String = GameState.keys()[state]
+	var new_name: String = STATE_NAMES[new_state]
 	BugTracker.step("Game state transition: %s -> %s." % [old_name, new_name])
 
 	# Пауза включается/выключается централизованно (UI живёт на PROCESS_MODE_ALWAYS).

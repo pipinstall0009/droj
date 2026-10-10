@@ -21,6 +21,8 @@ BugTracker="*res://scripts/bug_tracker.gd"
 GameManager="*res://scripts/game_manager.gd"
 GameStateManager="*res://scripts/game_state_manager.gd"
 TargetManager="*res://scripts/target_manager.gd"
+McpInteractionServer="*res://scripts/mcp_interaction_server.gd"
+MCPRuntimeProbe="*uid://bsg12huaf1u5i"
 
 [debug]
 
@@ -36,6 +38,10 @@ window/stretch/mode="canvas_items"
 [dotnet]
 
 project/assembly_name="Ведьмак из 90-х 3D"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot_mcp/plugin.cfg")
 
 [gdscript]
 

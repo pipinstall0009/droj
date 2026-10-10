@@ -25,6 +25,11 @@ var _step_players: Dictionary = {}  # player_id -> AudioStreamPlayer3D
 var _ambient_player: AudioStreamPlayer3D
 var _music_player: AudioStreamPlayer
 
+# --- Пул короткоживущих 3D-звуков (без аллокаций в горячем пути боя). ---
+const SFX_POOL_SIZE := 8
+var _sfx_pool: Array[AudioStreamPlayer3D] = []
+var _sfx_pool_index := 0
+
 # --- Лейаут шагов (коoldown между шагами).
 const STEP_COOLDOWN_MS: int = 350
 var _last_step_ts: int = -10000
@@ -52,6 +57,14 @@ func _ready() -> void:
 	_music_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_music_player)
 	
+	# Пул короткоживущих 3D-звуков: создаём один раз, переиспользуем по кругу.
+	for i in range(SFX_POOL_SIZE):
+		var pool_player := AudioStreamPlayer3D.new()
+		pool_player.name = "SFXPool_%d" % i
+		pool_player.bus = AUDIO_BUS_SFX
+		add_child(pool_player)
+		_sfx_pool.append(pool_player)
+	
 	BugTracker.step("Audio3DManager ready. Buses: SFX/Music/Ambience.")
 
 
@@ -74,38 +87,27 @@ func _create_audio_buses() -> void:
 
 # ------------------------------------------------------------------ PLAYERS
 
-## Воспроизвести 3D-звук в точке (атака, удар, смерть).
-static func play_3d_sound(position: Vector3, stream: AudioStream, range: float = 8.0, volume: float = -6.0) -> void:
-	var player := AudioStreamPlayer3D.new()
+## Воспроизвести 3D-звук в точке через пул переиспользуемых плееров.
+## Вызывается из play_step/play_attack/play_hit/play_enemy_death.
+func play_3d_sound(position: Vector3, stream: AudioStream, range: float = 8.0, volume: float = -6.0) -> void:
+	var player := _acquire_pool_player()
+	if player == null:
+		return
 	player.stream = stream
-	player.position = position
-	player.bus = AUDIO_BUS_SFX
+	player.global_position = position
 	player.volume_db = volume
-	player.one_shot = true
 	player.max_distance = range
-	
-	var scene_tree := Engine.get_main_loop() as SceneTree
-	if scene_tree and is_instance_valid(scene_tree.current_scene):
-		scene_tree.current_scene.add_child(player)
-		player.play()
-		
-		# Удалить после завершения.
-		var lifetime := _estimate_duration(stream) + 0.5
-		player.timeout.connect(func() -> void:
-			if is_instance_valid(player):
-				player.queue_free()
-		)
-		# Таймаут на случай если timeout не сработал.
-		player.get_tree().create_timer(lifetime).timeout.connect(func() -> void:
-			if is_instance_valid(player):
-				player.queue_free()
-		)
+	player.play()
 
 
-static func _estimate_duration(stream: AudioStream) -> float:
-	if stream is AudioStreamWAV:
-		return stream.mix_rate / stream.frequency if stream.frequency > 0 else 1.0
-	return 2.0  # fallback
+## Round-robin по пулу: если все плееры заняты, переиспользуется самый
+## старый (его текущий звук обрывается — приемлемо для SFX).
+func _acquire_pool_player() -> AudioStreamPlayer3D:
+	if _sfx_pool.is_empty():
+		return null
+	var player := _sfx_pool[_sfx_pool_index]
+	_sfx_pool_index = (_sfx_pool_index + 1) % _sfx_pool.size()
+	return player
 
 
 ## Воспроизвести звук шагов игрока.

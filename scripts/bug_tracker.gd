@@ -30,11 +30,13 @@ const FLOAT_Y_LIMIT: float = 3.0               # подозрительная л
 const AI_STUCK_SECONDS: float = 4.0            # робот не двигается (застрял)
 const TIME_SCALE_DEAD: float = 0.01            # застывший Hit-Stop
 const INPUT_BUFFER_MAX: int = 32               # переполнение буфера команд
-const _SCAN_INTERVAL: float = 1.0
+const _SCAN_INTERVAL: float = 2.0  # Optimized: 2s instead of 1s to reduce CPU load
 
 var _action_history: Array[String] = []
 var _scan_timer: float = 0.0
 var _log_path := LOG_FILE_PATH
+# Кэш открытого файла лога: дозапись без переоткрытия на каждую step().
+var _log_file: FileAccess = null
 
 # Анти-спам флаги (одна ошибка — один дамп, пока не исчезнет).
 var _flags: Dictionary = {}
@@ -76,7 +78,9 @@ func _process(delta: float) -> void:
 	_scan_timer += delta
 	if _scan_timer >= _SCAN_INTERVAL:
 		_scan_timer = 0.0
-		_run_full_audit(delta)
+		# Полный аудит — только в debug-сборке; в релизе не тратим CPU.
+		if OS.is_debug_build():
+			_run_full_audit(delta)
 	_tick_graphics_audit(delta)
 
 
@@ -765,16 +769,30 @@ func _push_to_history(log_line: String) -> void:
 
 
 func _write_to_file(text: String) -> void:
-	var file := FileAccess.open(_log_path, FileAccess.READ_WRITE)
+	var file := _ensure_log_file()
 	if file == null:
-		if _log_path == LOG_FILE_PATH:
-			_log_path = "user://ai_debug.log"
-			file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
-		if file == null:
-			return
+		return
 	file.seek_end()
 	file.store_line(text)
-	file.close()
+	file.flush()
+
+
+## Открывает лог один раз и держит дескриптор до выгрузки — вместо
+## FileAccess.open()/close() на каждую запись (сильное трение на диске в бою).
+func _ensure_log_file() -> FileAccess:
+	if _log_file != null and _log_file.is_open():
+		return _log_file
+	_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
+	if _log_file == null and _log_path == LOG_FILE_PATH:
+		_log_path = "user://ai_debug.log"
+		_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
+	return _log_file
+
+
+func _exit_tree() -> void:
+	if _log_file != null and _log_file.is_open():
+		_log_file.close()
+		_log_file = null
 
 
 func _clear_previous_log() -> void:

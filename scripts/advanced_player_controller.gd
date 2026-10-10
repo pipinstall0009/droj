@@ -15,9 +15,8 @@ const InputBuffer := preload("res://scripts/player/input_buffer.gd")
 const PlayerCombatController := preload("res://scripts/player/player_combat_controller.gd")
 const PlayerStateMachine := preload("res://scripts/player/player_state_machine.gd")
 const PlayerMovementController := preload("res://scripts/player/player_movement_controller.gd")
+const PlayerAnimationController := preload("res://scripts/player_animation_controller.gd")
 
-signal died
-signal hp_changed(current: float, max_value: float)
 signal rhythm_event(state: String, combo_step: int)
 signal attacked(enemy: Node)
 signal dash_started(direction: Vector3)
@@ -31,6 +30,9 @@ const ENEMY_COLLISION_LAYER := 2
 # Короткая неуязвимость после получения урона: защита от цепного стана
 # (нельзя запереть игрока в бесконечном цикле STUN под градом ударов).
 const POST_HIT_IFRAMES := 0.5
+
+# Dash trail particles
+var _dash_trail: GPUParticles3D = null
 
 # --- Mouse-Look (управление как в шутере).
 const AIM_LERP := 14.0
@@ -83,12 +85,15 @@ func _ready() -> void:
 	_movement = PlayerMovementController.new()
 	_build_body()
 	_build_camera()
+	# Анимационный контроллер — после построения модели (нужен _mesh_root).
+	_anim = PlayerAnimationController.new()
+	add_child(_anim)
+	_anim.setup(_mesh_root)
 	# Боевой контроллер — после построения модели (нужны _mesh_root/_sword).
 	_combat = PlayerCombatController.new()
 	add_child(_combat)
 	_combat.initialize(self)
 	BugTracker.step("AdvancedPlayerController ready. FSM states: IDLE/MOVE/ATTACK/DASH/STUN/DEAD.")
-	hp_changed.emit(hp, MAX_HP)
 	EventBus.player_hp_changed.emit(hp, MAX_HP)
 
 
@@ -404,6 +409,67 @@ func _start_dash() -> void:
 	if is_instance_valid(EventBus):
 		EventBus.player_dash_started.emit(wish)
 	BugTracker.step("Player DASH initiated. Direction: (%.2f, %.2f). I-Frames active for %.0f ms." % [wish.x, wish.z, DASH_IFRAMES * 1000.0])
+	# Spawn dash trail particles
+	_spawn_dash_trail()
+
+
+# ------------------------------------------------------------------ dash trail particles
+
+func _spawn_dash_trail() -> void:
+	# Remove old trail if exists
+	if is_instance_valid(_dash_trail):
+		_dash_trail.emitting = false
+		_dash_trail.queue_free()
+
+	# Create new GPUParticles3D for dash trail
+	_dash_trail = GPUParticles3D.new()
+	_dash_trail.name = "DashTrail"
+	_dash_trail.position = Vector3(0, 0.5, 0)
+	_dash_trail.one_shot = false
+	_dash_trail.lifetime = 0.3
+	_dash_trail.amount = 16
+	_dash_trail.local_coords = true
+
+	# Параметры эмиссии живут в ParticleProcessMaterial, а не на GPUParticles3D.
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, -0.5, 0)
+	pm.spread = 0.8
+	pm.gravity = Vector3(0, -2.0, 0)
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 3.0
+	pm.scale_min = 0.3
+	pm.scale_max = 0.6
+	pm.damping_min = 2.0
+	pm.damping_max = 2.0
+	_dash_trail.process_material = pm
+
+	# Particle material with glow effect
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.3, 0.6, 1.0, 0.5)  # Blue-ish glow
+	mat.emission_enabled = true
+	mat.emission = Color(0.4, 0.8, 1.0)
+	mat.emission_energy_multiplier = 2.0
+	mat.metallic = 0.0
+	mat.roughness = 0.5
+	mat.vertex_color_use_as_albedo = true
+
+	# Simple sphere draw pass
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.1
+	sphere.height = 0.2
+	_dash_trail.draw_pass_1 = sphere
+	_dash_trail.set_surface_material(0, mat)
+
+	add_child(_dash_trail)
+	_dash_trail.emitting = true
+
+	# Auto-remove after dash completes
+	get_tree().create_timer(DASH_DURATION + 0.5).timeout.connect(func() -> void:
+		if is_instance_valid(_dash_trail):
+			_dash_trail.emitting = false
+			_dash_trail.queue_free()
+			_dash_trail = null
+	)
 
 
 # ------------------------------------------------------------------ движение
@@ -456,7 +522,7 @@ func _update_movement(delta: float) -> void:
 
 # ------------------------------------------------------------------ урон и смерть
 
-func take_damage(amount: float) -> void:
+func take_damage(amount: float, from_pos: Vector3 = Vector3.ZERO) -> void:
 	if not alive or _invulnerable:
 		return
 	hp -= amount
@@ -465,7 +531,6 @@ func take_damage(amount: float) -> void:
 	# хитом — игрок получает окно на ответный удар или рывок.
 	_invulnerable = true
 	_invuln_timer = POST_HIT_IFRAMES
-	hp_changed.emit(maxf(hp, 0.0), MAX_HP)
 	EventBus.player_hp_changed.emit(maxf(hp, 0.0), MAX_HP)
 	BugTracker.step("Player took damage (%.0f). HP left: %.0f. I-Frames active: %s." % [amount, maxf(hp, 0.0), str(_invulnerable)])
 	if hp <= 0.0:
@@ -476,7 +541,6 @@ func take_damage(amount: float) -> void:
 		tw.tween_property(_mesh_root, "rotation:x", PI / 2.0, 0.5)
 		tw.parallel().tween_property(_mesh_root, "position:y", -0.4, 0.5)
 		BugTracker.step("Player DESTROYED. Final position: (%.1f, %.1f)." % [global_position.x, global_position.z])
-		died.emit()
 		EventBus.player_died.emit()
 	else:
 		# STUN: короткий откат (0.18 c), не дающий врагу запереть игрока.
@@ -490,7 +554,6 @@ func heal(amount: float) -> void:
 	if not alive or amount <= 0.0:
 		return
 	hp = clampf(hp + amount, 0.0, MAX_HP)
-	hp_changed.emit(hp, MAX_HP)
 	EventBus.player_hp_changed.emit(hp, MAX_HP)
 	BugTracker.step("Player healed (%.0f). HP: %.0f/%.0f." % [amount, hp, MAX_HP])
 

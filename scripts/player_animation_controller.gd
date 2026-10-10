@@ -1,137 +1,344 @@
-extends Node3D
 class_name PlayerAnimationController
-## Процедурная анимация игрока (Godot 4).
+extends Node3D
+## ============================================================================
+## E3: скелетная анимация ГГ через AnimationTree + AnimationNodeStateMachine.
 ##
-## Модель собирается кодом в AdvancedPlayerController, поэтому готовых
-## Animation-ресурсов нет — позы считаются вручную синусоидами.
-## Если позже появится импортированная модель (GLB), этот скрипт можно
-## заменить на AnimationPlayer + AnimationTree с состояниями
-## idle / walk / run / attack / hit / death.
+## Три режима (по убыванию приоритета):
+##   1. ANIMATION_TREE — программный StateMachine + BlendSpace1D для локомоции.
+##   2. ANIMATION_PLAYER — fallback через AnimationPlayer.play().
+##   3. BONES — процедурная анимация (старый код, сохранён как legacy).
 ##
-## Узлы, которые нужны (создаются в AdvancedPlayerController):
-##   _mesh_root/leg_l, leg_r  — бёдра (вращение вокруг Y-оси шага)
-##   _mesh_root/arm_l, arm_r  — плечи
-##   _mesh_root/head          — голова (смотрит по направлению взгляда)
-##   _mesh_root/*sword*       — меч
+## Ноль аллокаций в кадре: все ссылки и NodePath закешированы в setup().
+## ============================================================================
 
-@export var walk_cycle_speed: float = 8.0
-@export var run_cycle_speed: float = 12.0
-@export var max_step_angle: float = 0.85
-@export var arm_swing_factor: float = 0.6
-## Длительность замаха в секундах (анимация атаки задаётся снаружи).
-@export var attack_duration: float = 0.35
+enum Mode { ANIMATION_TREE, ANIMATION_PLAYER, BONES }
 
+# ---------------------------------------------------------------------------
+# Таблица алиасов клипов: logical -> варианты имён в glTF/AnimationPlayer.
+# Расширяй здесь, если дампер покажет другие имена.
+# ---------------------------------------------------------------------------
+const CLIP_ALIASES: Dictionary = {
+	"idle":     ["idle", "Idle", "IDLE", "Idle_Loop"],
+	"walk":     ["walk", "Walk", "WALK", "Walk_Loop"],
+	"run":      ["run", "Run", "RUN", "Run_Loop", "sprint", "Sprint"],
+	"attack":   ["attack", "Attack", "attack_1", "Attack_1", "sword_attack", "Sword_Attack"],
+	"dash":     ["dash", "Dash", "dash_fwd", "Dash_Forward", "Roll"],
+	"jump":     ["jump", "Jump", "jump_start", "Jump_Start"],
+	"fall":     ["fall", "Fall", "fall_loop", "Jump_Loop"],
+	"land":     ["land", "Land", "landing", "Land_Light"],
+	"stun":     ["stun", "Stun", "hit", "Hit", "Hit_Reaction"],
+	"death":    ["death", "Death", "die", "Die", "Death_A"],
+}
+
+# ---------------------------------------------------------------------------
+# Имена состояний StateMachine (StringName — без аллокаций).
+# ---------------------------------------------------------------------------
+const STATE_IDLE   : StringName = &"Idle"
+const STATE_LOCO   : StringName = &"Locomotion"
+const STATE_ATTACK : StringName = &"Attack"
+const STATE_DASH   : StringName = &"Dash"
+const STATE_JUMP   : StringName = &"Jump"
+const STATE_FALL   : StringName = &"Fall"
+const STATE_LAND   : StringName = &"Land"
+const STATE_STUN   : StringName = &"Stun"
+const STATE_DEAD   : StringName = &"Dead"
+
+# ---------------------------------------------------------------------------
+# Пороги классификации (синхронизированы с PlayerMovementController).
+# SPEED = 5.0, SPRINT_SPEED = 8.0 (см. advanced_player_controller.gd).
+# ---------------------------------------------------------------------------
+const WALK_THRESHOLD      : float = 0.5
+const DASH_SPEED_HINT     : float = 10.0   # между SPRINT_SPEED 8.0 и DASH_SPEED 15.0
+const JUMP_Y_THRESHOLD    : float = 0.5
+const FALL_Y_THRESHOLD    : float = -1.0
+
+# ---------------------------------------------------------------------------
+# BlendSpace1D: позиции walk/run/sprint по скорости.
+# Синхронизированы с константами движения игрока.
+# ---------------------------------------------------------------------------
+const BLEND_MIN_SPEED     : float = 0.0    # walk-клип в позиции 0
+const BLEND_RUN_SPEED     : float = 5.0    # = SPEED из CONSPECT
+const BLEND_SPRINT_SPEED  : float = 8.0    # = SPRINT_SPEED из CONSPECT
+
+# ---------------------------------------------------------------------------
+# Кроссфейды.
+# ---------------------------------------------------------------------------
+const XFADE_LOCO     : float = 0.20
+const XFADE_ATTACK   : float = 0.10
+const XFADE_DASH     : float = 0.00
+const XFADE_STUN     : float = 0.05
+const XFADE_DEAD     : float = 0.20
+const XFADE_JUMP     : float = 0.08
+const XFADE_LAND     : float = 0.10
+const XFADE_AIRBORNE : float = 0.15
+
+# ---------------------------------------------------------------------------
+# Runtime.
+# ---------------------------------------------------------------------------
+var _mode: Mode = Mode.BONES
 var _mesh_root: Node3D
-var _leg_l: Node3D
-var _leg_r: Node3D
-var _arm_l: Node3D
-var _arm_r: Node3D
-var _head: Node3D
+var _skeleton: Skeleton3D
+var _anim_player: AnimationPlayer
+var _anim_tree: AnimationTree
+var _playback: AnimationNodeStateMachinePlayback
 
-var _player: Node3D
-var _phase: float = 0.0
-var _attack_t: float = -1.0
-## Плавная (сглаженная) скорость, чтобы поза не «дёргалась» при смене ввода.
-var _smooth_speed: float = 0.0
-var _bob: float = 0.0
+var _current_state: StringName = STATE_IDLE
+var _clip: Dictionary = {}   # logical(String) -> StringName (actual clip)
 
+# Путь к blend-параметру закеширован (NodePath — value-type, не аллоцирует).
+var _blend_param_path: NodePath = ^"parameters/Locomotion/blend_position"
 
-## player может быть передан явно (world.gd делает именно так).
-## Если аргумент не задан, берём родителя — тогда скрипт можно вешать
-## прямо на CharacterBody3D игрока.
-func _init(player: Node3D = null) -> void:
-	_player = player
+# ---------------------------------------------------------------------------
+# PUBLIC API
+# ---------------------------------------------------------------------------
 
-
-func _ready() -> void:
-	var parent := get_parent()
-	if _player == null and parent is Node3D:
-		_player = parent as Node3D
-	if _player == null:
-		return
-	_mesh_root = _player.get_node_or_null(^"_mesh_root") as Node3D
+## Инициализация: ищет AnimationPlayer/Skeleton3D, строит AnimationTree.
+## Вызывается один раз из AdvancedPlayerController._ready() или _build_body().
+func setup(mesh_root: Node) -> void:
+	_mesh_root = mesh_root as Node3D
 	if _mesh_root == null:
-		return
-	_leg_l = _mesh_root.get_node_or_null(^"leg_l") as Node3D
-	_leg_r = _mesh_root.get_node_or_null(^"leg_r") as Node3D
-	_arm_l = _mesh_root.get_node_or_null(^"arm_l") as Node3D
-	_arm_r = _mesh_root.get_node_or_null(^"arm_r") as Node3D
-	_head = _mesh_root.get_node_or_null(^"head") as Node3D
-
-
-## Вызывается контроллером игрока каждый кадр.
-## Godot 4: у Vector3 нет нормализованной скорости из CharacterBody3D,
-## поэтому скорость передаётся явно, а не берётся из velocity.
-func update_animation(velocity: Vector3, is_attacking: bool, aim_yaw: float) -> void:
-	if _mesh_root == null:
-		return
-	var speed := Vector2(velocity.x, velocity.z).length()
-	_smooth_speed = lerpf(_smooth_speed, speed, 0.25)
-
-	if is_attacking and _attack_t < 0.0:
-		_attack_t = 0.0
-
-	if _attack_t >= 0.0:
-		_play_attack_pose()
+		push_error("[PlayerAnimationController] setup(): mesh_root must be Node3D")
+		_mode = Mode.BONES
 		return
 
-	_play_locomotion(velocity, aim_yaw)
+	_skeleton = _find_first_of_class(_mesh_root, &"Skeleton3D") as Skeleton3D
+	_anim_player = _find_first_of_class(_mesh_root, &"AnimationPlayer") as AnimationPlayer
 
+	if _anim_player == null:
+		push_warning("[PlayerAnimationController] AnimationPlayer not found — BONES fallback")
+		_mode = Mode.BONES
+		return
 
-func _play_locomotion(velocity: Vector3, aim_yaw: float) -> void:
-	var speed := _smooth_speed
-	# Бег — быстрее и с бо́льшим наклоном корпуса.
-	var cycle_speed := lerpf(walk_cycle_speed, run_cycle_speed, clampf(speed / 8.0, 0.0, 1.0))
-	_phase += cycle_speed * get_process_delta_time() * (speed / 3.0)
-	if speed < 0.05:
-		_phase = lerpf(_phase, roundf(_phase / TAU) * TAU, 0.2)
+	_resolve_clips()
+	if _clip.is_empty():
+		push_warning("[PlayerAnimationController] No known clips matched — BONES fallback. Run bone_dumper.")
+		_mode = Mode.BONES
+		return
 
-	var swing := sin(_phase) * max_step_angle * clampf(speed / 6.0, 0.0, 1.0)
+	_build_animation_tree()
 
-	if _leg_l != null:
-		_leg_l.rotation.x = swing
-	if _leg_r != null:
-		_leg_r.rotation.x = -swing
-
-	# Руки: левая — в противофазе с левой ногой, правая держит меч.
-	if _arm_l != null:
-		_arm_l.rotation.x = -swing * arm_swing_factor
-	if _arm_r != null:
-		_arm_r.rotation.x = swing * arm_swing_factor * 0.5
-
-	# Лёгкое покачивание корпуса при ходьбе — оживляет позу.
-	_bob = sin(_phase * 2.0) * 0.03 * clampf(speed / 6.0, 0.0, 1.0)
-	_mesh_root.position.y = _bob
-	_mesh_root.rotation.x = clampf(speed / 12.0, 0.0, 1.0) * 0.12
-
-	if _head != null:
-		# Голова доворачивается по направлению взгляда (aim_yaw — мировый угол).
-		_head.rotation.y = wrapf(aim_yaw, -PI, PI)
-
-
-func _play_attack_pose() -> void:
-	_attack_t += get_process_delta_time()
-	var t := clampf(_attack_t / attack_duration, 0.0, 1.0)
-
-	# Замах назад (0..0.4) → удар вперёд (0.4..1.0).
-	var swing_curve: float
-	if t < 0.4:
-		swing_curve = lerpf(0.0, -1.0, t / 0.4)
+	if _anim_tree != null and _playback != null:
+		_mode = Mode.ANIMATION_TREE
+		_playback.start(STATE_IDLE)
+		_current_state = STATE_IDLE
 	else:
-		swing_curve = lerpf(-1.0, 1.6, (t - 0.4) / 0.6)
+		_mode = Mode.ANIMATION_PLAYER
+		_play_fallback(STATE_IDLE, 0.0)
+		_current_state = STATE_IDLE
 
-	if _arm_r != null:
-		_arm_r.rotation.x = swing_curve
-		_arm_r.rotation.z = lerpf(0.0, -0.9, maxf(swing_curve, 0.0))
-	if _arm_l != null:
-		_arm_l.rotation.x = -0.5 - swing_curve * 0.3
-	if _leg_l != null:
-		_leg_l.rotation.x = -0.25
-	if _leg_r != null:
-		_leg_r.rotation.x = 0.3
-	if _mesh_root != null:
-		_mesh_root.rotation.x = swing_curve * 0.15
-		_mesh_root.position.y = 0.0
+	BugTracker.step(
+		"[PlayerAnimationController] mode=%d clips=%d"
+		% [_mode, _clip.size()]
+	)
 
-	if t >= 1.0:
-		_attack_t = -1.0
+
+## Вызывается каждый _physics_process.
+## velocity — текущая скорость игрока, attacking — флаг атаки, aim_yaw — поворот камеры (резерв).
+func update_animation(velocity: Vector3, attacking: bool, aim_yaw: float) -> void:
+	if _mode == Mode.BONES:
+		return
+
+	var speed := velocity.length()
+	var want := _classify(speed, velocity.y, attacking)
+
+	if want != _current_state:
+		_request_state(want)
+
+	if _mode == Mode.ANIMATION_TREE:
+		# Blending по скорости: walk(0) ↔ run(5) ↔ sprint(8).
+		_anim_tree.set(StringName(_blend_param_path), clampf(speed, BLEND_MIN_SPEED, BLEND_SPRINT_SPEED))
+
+	# aim_yaw зарезервирован под additive-слой верхней части тела (следующая итерация,
+	# нужны имена костей из bone_dumper).
+
+
+func get_mode() -> Mode:
+	return _mode
+
+
+# ---------------------------------------------------------------------------
+# CLASSIFY / TRANSITION
+# ---------------------------------------------------------------------------
+
+## Классификация состояния по скорости, вертикальной составляющей и атаке.
+func _classify(speed: float, vy: float, attacking: bool) -> StringName:
+	if attacking:
+		return STATE_ATTACK
+	if vy < FALL_Y_THRESHOLD:
+		return STATE_FALL
+	if vy > JUMP_Y_THRESHOLD:
+		return STATE_JUMP
+	if speed >= DASH_SPEED_HINT:
+		return STATE_DASH
+	if speed < WALK_THRESHOLD:
+		return STATE_IDLE
+	return STATE_LOCO
+
+
+## Запрос перехода в новое состояние.
+func _request_state(state: StringName) -> void:
+	if _mode == Mode.ANIMATION_TREE:
+		_playback.travel(state)
+	elif _mode == Mode.ANIMATION_PLAYER:
+		_play_fallback(state, XFADE_LOCO)
+	_current_state = state
+
+
+## Fallback: AnimationPlayer.play() с кроссфейдом.
+func _play_fallback(state: StringName, xfade: float) -> void:
+	var clip: StringName = _state_to_clip(state)
+	if clip == &"" or _anim_player == null:
+		return
+	if _anim_player.current_animation == clip:
+		return
+	_anim_player.play(clip, xfade)
+
+
+## Map logical state -> actual clip name.
+func _state_to_clip(state: StringName) -> StringName:
+	match state:
+		STATE_IDLE:   return _clip.get("idle",   &"")
+		STATE_LOCO:   return _clip.get("run",    _clip.get("walk", &""))
+		STATE_ATTACK: return _clip.get("attack", &"")
+		STATE_DASH:   return _clip.get("dash",   &"")
+		STATE_JUMP:   return _clip.get("jump",   &"")
+		STATE_FALL:   return _clip.get("fall",   &"")
+		STATE_LAND:   return _clip.get("land",   &"")
+		STATE_STUN:   return _clip.get("stun",   &"")
+		STATE_DEAD:   return _clip.get("death",  &"")
+	return &""
+
+
+# ---------------------------------------------------------------------------
+# CLIP RESOLUTION
+# ---------------------------------------------------------------------------
+
+## Сопоставление логических клипов с реальными именами из AnimationPlayer.
+func _resolve_clips() -> void:
+	_clip.clear()
+	var lookup: Dictionary = {}   # String -> StringName
+	for c in _anim_player.get_animation_list():
+		lookup[String(c)] = c
+	for logical in CLIP_ALIASES.keys():
+		var aliases: Array = CLIP_ALIASES[logical]
+		for alias in aliases:
+			if lookup.has(alias):
+				_clip[logical] = lookup[alias]
+				break
+
+
+# ---------------------------------------------------------------------------
+# TREE BUILD — AnimationNodeStateMachine
+# ---------------------------------------------------------------------------
+
+func _build_animation_tree() -> void:
+	_anim_tree = AnimationTree.new()
+	_anim_tree.name = "PlayerAnimationTree"
+	add_child(_anim_tree)
+	_anim_tree.anim_player = _anim_tree.get_path_to(_anim_player)
+	_anim_tree.active = true
+
+	var sm := AnimationNodeStateMachine.new()
+	_anim_tree.tree_root = sm
+
+	# --- states ---
+	sm.add_node(STATE_IDLE,   _make_anim(_clip.get("idle",   &"")))
+	sm.add_node(STATE_LOCO,   _make_locomotion_blend())
+	sm.add_node(STATE_ATTACK, _make_anim(_clip.get("attack", &"")))
+	sm.add_node(STATE_DASH,   _make_anim(_clip.get("dash",   &"")))
+	sm.add_node(STATE_JUMP,   _make_anim(_clip.get("jump",   &"")))
+	sm.add_node(STATE_FALL,   _make_anim(_clip.get("fall",   &"")))
+	sm.add_node(STATE_LAND,   _make_anim(_clip.get("land",   &"")))
+	sm.add_node(STATE_STUN,   _make_anim(_clip.get("stun",   &"")))
+	sm.add_node(STATE_DEAD,   _make_anim(_clip.get("death",  &"")))
+
+	# --- transitions: locomotion <-> idle ---
+	_link(sm, STATE_IDLE, STATE_LOCO, XFADE_LOCO)
+	_link(sm, STATE_LOCO, STATE_IDLE, XFADE_LOCO)
+
+	# --- attack ---
+	_link(sm, STATE_IDLE, STATE_ATTACK, XFADE_ATTACK)
+	_link(sm, STATE_LOCO, STATE_ATTACK, XFADE_ATTACK)
+	_link(sm, STATE_ATTACK, STATE_IDLE, XFADE_ATTACK)
+	_link(sm, STATE_ATTACK, STATE_LOCO, XFADE_ATTACK)
+
+	# --- dash: мгновенный переход (не «догонять» клип) ---
+	_link(sm, STATE_IDLE,   STATE_DASH, XFADE_DASH, true)
+	_link(sm, STATE_LOCO,   STATE_DASH, XFADE_DASH, true)
+	_link(sm, STATE_ATTACK, STATE_DASH, XFADE_DASH, true)
+	_link(sm, STATE_DASH,   STATE_IDLE, XFADE_LAND)
+	_link(sm, STATE_DASH,   STATE_LOCO, XFADE_LAND)
+
+	# --- jump/fall/land ---
+	_link(sm, STATE_IDLE, STATE_JUMP, XFADE_JUMP)
+	_link(sm, STATE_LOCO, STATE_JUMP, XFADE_JUMP)
+	_link(sm, STATE_JUMP, STATE_FALL, XFADE_AIRBORNE)
+	_link(sm, STATE_FALL, STATE_LAND, XFADE_LAND)
+	_link(sm, STATE_LAND, STATE_IDLE, XFADE_LAND)
+	_link(sm, STATE_LAND, STATE_LOCO, XFADE_LAND)
+
+	# --- reactions: любой активный стейт -> Stun / Dead ---
+	for s in [STATE_IDLE, STATE_LOCO, STATE_ATTACK, STATE_DASH, STATE_JUMP, STATE_FALL, STATE_LAND]:
+		_link(sm, s, STATE_STUN, XFADE_STUN)
+		_link(sm, s, STATE_DEAD, XFADE_DEAD)
+	_link(sm, STATE_STUN, STATE_IDLE, XFADE_STUN)
+
+	_playback = _anim_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
+
+
+func _make_anim(clip_name: StringName) -> AnimationNodeAnimation:
+	var n := AnimationNodeAnimation.new()
+	n.animation = clip_name
+	return n
+
+
+func _make_locomotion_blend() -> AnimationNodeBlendSpace1D:
+	var bs := AnimationNodeBlendSpace1D.new()
+	bs.min_space = BLEND_MIN_SPEED
+	bs.max_space = BLEND_SPRINT_SPEED
+	bs.blend_mode = AnimationNodeBlendSpace1D.BLEND_MODE_INTERPOLATED
+
+	var walk_clip: StringName   = _clip.get("walk", _clip.get("idle", &""))
+	var run_clip: StringName    = _clip.get("run",  walk_clip)
+	# Если sprint-клипа нет — переиспользуем run в крайней точке.
+	var sprint_clip: StringName = _clip.get("run", run_clip)
+
+	var n_walk := AnimationNodeAnimation.new();   n_walk.animation   = walk_clip
+	var n_run := AnimationNodeAnimation.new();    n_run.animation    = run_clip
+	var n_sprint := AnimationNodeAnimation.new(); n_sprint.animation = sprint_clip
+
+	bs.add_blend_point(n_walk,   BLEND_MIN_SPEED)
+	bs.add_blend_point(n_run,    BLEND_RUN_SPEED)
+	bs.add_blend_point(n_sprint, BLEND_SPRINT_SPEED)
+	return bs
+
+
+## Создание перехода между состояниями StateMachine.
+func _link(
+	sm: AnimationNodeStateMachine,
+	from: StringName,
+	to: StringName,
+	xfade: float,
+	immediate: bool = false
+) -> void:
+	var t := AnimationNodeStateMachineTransition.new()
+	t.xfade_time = xfade
+	t.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	if immediate:
+		t.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+	sm.add_transition(from, to, t)
+
+
+# ---------------------------------------------------------------------------
+# UTIL
+# ---------------------------------------------------------------------------
+
+## Поиск первого узла указанного класса в поддереве.
+func _find_first_of_class(root: Node, type_name: StringName) -> Node:
+	if root.is_class(type_name):
+		return root
+	for c in root.get_children():
+		var r := _find_first_of_class(c, type_name)
+		if r != null:
+			return r
+	return null
