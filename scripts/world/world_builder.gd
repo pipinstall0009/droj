@@ -7,6 +7,18 @@ class_name WorldBuilder
 # Половина стороны карты (±90 м): экспансия до 180×180.
 const WORLD_EXTENT: float = 180.0
 
+# --- Профиль дорогой графики ------------------------------------------------
+# false — рабочая конфигурация, снятая по замерам: SDFGI на RTX 3070 дал 12 FPS
+#   и белые артефакты-«сетки» на ночной сцене, объёмный туман — 32 FPS при 1080p.
+#   Целевое железо слабее 3070, цель — 60 FPS, поэтому оба эффекта выключены.
+# true — кинематографичный профиль (SDFGI + God Rays). Включать только на
+#   машине заметно мощнее целевой: профиль забирает бюджет кадров целиком.
+const ENABLE_EXPENSIVE_GI: bool = false
+
+# Микрорельеф материалов: общая шумовая карта шероховатости. Одна текстура на
+# весь мир, поэтому это не стоит ни VRAM, ни лишних вызовов отрисовки.
+const ENABLE_MATERIAL_DETAIL: bool = true
+
 # Буферы для MultiMesh (одна геометрия → 1 draw call на тип).
 var _tree_trunks: Array[Transform3D] = []
 var _tree_crowns: Array[Transform3D] = []
@@ -22,6 +34,9 @@ var _lamp_lights: Array[OmniLight3D] = []
 # соответствовать параметрам: повторный вызов с тем же ключом возвращает
 # уже созданный ресурс и НЕ перезаписывает его параметры.
 var _materials: Dictionary = {}
+
+# Карта микрорельефа — общая на весь мир, создаётся лениво при первом материале.
+var _detail_noise: NoiseTexture2D
 
 # Корень сцены (World3D) для Environment/освещения и контейнер $World для геометрии.
 var _world_root: Node3D
@@ -56,12 +71,45 @@ func _get_or_create_material(key: StringName, albedo: Color, roughness: float = 
 	mat.albedo_color = albedo
 	mat.roughness = roughness
 	mat.metallic = metallic
+	if ENABLE_MATERIAL_DETAIL:
+		# Шероховатость перестаёт быть константой и «играет» по поверхности.
+		# Трипланар в мировых координатах обязателен: иначе одна и та же
+		# текстура растянется на 90-метровом полу и сожмётся в неразличимое
+		# пятно на бочке. Он же снимает зависимость от UV, которых у примитивов
+		# нет вовсе.
+		mat.roughness_texture = _get_detail_noise()
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
 	if emission_energy > 0.0:
 		mat.emission_enabled = true
 		mat.emission = emission
 		mat.emission_energy_multiplier = emission_energy
 	_materials[key] = mat
 	return mat
+
+
+## Карта микрорельефа, одна на весь мир. Градиент поджат в верхнюю часть
+## диапазона: шум должен разнообразить шероховатость, а не превратить все
+## поверхности в глянец (белый = 1.0 = исходная шероховатость без изменений).
+func _get_detail_noise() -> NoiseTexture2D:
+	if _detail_noise != null:
+		return _detail_noise
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	noise.frequency = 0.035
+	noise.fractal_octaves = 4
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.72, 0.72, 0.72))
+	ramp.set_color(1, Color(1.0, 1.0, 1.0))
+	var tex := NoiseTexture2D.new()
+	tex.width = 256
+	tex.height = 256
+	tex.seamless = true
+	tex.noise = noise
+	tex.color_ramp = ramp
+	_detail_noise = tex
+	return tex
 
 
 # ------------------------------------------------------------------ графика
@@ -105,6 +153,18 @@ func setup_environment() -> void:
 	# «сетки» на экране (известный баг каскадов SDFGI на тёмных ночных сценах).
 	# Глубину дают дешёвые SSAO + SSIL; можно вернуть только на очень мощных ПК.
 	env.sdfgi_enabled = false
+	if ENABLE_EXPENSIVE_GI:
+		# Отскок света от земли и стен изб. min_cell_size и max_distance —
+		# именно те два числа, что определяют цену эффекта: сетка вокселей
+		# размазывается на всё пространство, поэтому дальность ограничена.
+		env.sdfgi_enabled = true
+		env.sdfgi_cascades = 4
+		env.sdfgi_min_cell_size = 0.5
+		env.sdfgi_max_distance = 120.0
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_read_sky_light = true
+		env.sdfgi_energy = 0.8
+		env.sdfgi_bounce_feedback = 0.2
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 2.0
@@ -133,6 +193,17 @@ func setup_environment() -> void:
 	env.volumetric_fog_albedo = Color(0.03, 0.04, 0.09)
 	env.volumetric_fog_emission = Color(0.006, 0.012, 0.03)
 	env.volumetric_fog_length = 48.0
+	if ENABLE_EXPENSIVE_GI:
+		# Лучи света от луны и фонарей. Дальность ограничена намеренно: цена
+		# эффекта растёт с длиной луча, а на 32 м туман уже перекрыт обычным
+		# экспоненциальным и разницы не видно. Тени луны обязательны —
+		# без них лучи физически неоткуда взять.
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.03
+		env.volumetric_fog_albedo = Color(0.7, 0.75, 0.85)
+		env.volumetric_fog_emission = Color(0.05, 0.05, 0.1)
+		env.volumetric_fog_length = 32.0
+		env.volumetric_fog_detail_spread = 2.0
 
 	# ACES — убирает серую грязь из теней, даёт сочный кинематографичный контраст.
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -158,9 +229,14 @@ func setup_lights() -> void:
 	# Жёсткий лунный свет с длинными тенями.
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
-	moon.rotation_degrees = Vector3(-52, -28, 0)
+	# Угол ниже прежнего (-52): тени вытягиваются и дают тот самый «длинный
+	# вечерний» силуэт. Цвет холоднее — луна не должна быть тёплой, тёплое
+	# отдано фонарям и кострам, за счёт этого ночь читается как ночь.
+	# Энергия оставлена 1.35: экспозиция (ambient 0.9 + ACES 1.2) уже
+	# сбалансирована, понижение здесь просто вернуло бы серые тени обратно.
+	moon.rotation_degrees = Vector3(-45, -28, 0)
 	moon.light_energy = 1.35
-	moon.light_color = Color(0.66, 0.72, 0.9)
+	moon.light_color = Color(0.6, 0.7, 0.95)
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 60.0
 	lighting.add_child(moon)
@@ -173,9 +249,9 @@ func build_ground() -> void:
 	ground.name = "Ground"
 	_world_node.add_child(ground)
 
-	var soil := StandardMaterial3D.new()
-	soil.albedo_color = Color(0.13, 0.12, 0.1)
-	soil.roughness = 1.0
+	# Через общую фабрику: пол — самая большая поверхность в кадре, и микрорельеф
+	# на нём заметнее всего. Кэш отдаёт один и тот же ресурс на все вызовы.
+	var soil := _get_or_create_material(&"ground_soil", Color(0.13, 0.12, 0.1), 1.0)
 
 	var mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()
