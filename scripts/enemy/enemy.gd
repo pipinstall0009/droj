@@ -24,6 +24,10 @@ const COLLISION_MASK_WORLD: int = 1
 
 const EMISSIVE_PARTS: Array[String] = ["Eye_L", "Eye_R", "ChestStrip"]
 
+# --- Robot placeholder visuals (пока нет GLB-модели) ---
+const ROBOT_BODY_COLOR: Color = Color(0.35, 0.4, 0.5)
+const ROBOT_EYE_COLOR: Color = Color(1.0, 0.2, 0.15)
+
 
 # --- Signals (CONSPECT 6.8) ---
 # Локальные сигналы HP/смерти удалены: все слушатели идут через EventBus.
@@ -34,6 +38,9 @@ const EMISSIVE_PARTS: Array[String] = ["Eye_L", "Eye_R", "ChestStrip"]
 @export var speed: float = SPEED
 @export var damage: float = DAMAGE
 @export var mesh_root_path: NodePath = NodePath("MeshRoot")
+## "procedural" — встроенная заглушка, "glb" — модель из glb_path.
+@export var mesh_mode: StringName = &"procedural"
+@export var glb_path: String = "res://assets/models/enemy_robot.glb"
 
 
 # --- Runtime state ---
@@ -47,6 +54,10 @@ var _mesh_root: Node3D = null
 var _nav_agent: NavigationAgent3D = null
 var _state_machine: EnemyStateMachine = null
 var _emissive_nodes: Array[Node3D] = []
+var _glb_animation: AnimationPlayer = null
+## Сообщения о сборке визуала печатаются один раз за запуск: иначе каждый
+## враг писал отдельный критический дамп про отсутствующий MeshRoot.
+static var _reported_visual_issues: Dictionary = {}
 
 
 # --- Player cache (zero allocations in _physics_process) ---
@@ -66,17 +77,7 @@ func _ready() -> void:
 	collision_mask = COLLISION_MASK_WORLD
 	_setup_collision()
 
-	_mesh_root = get_node_or_null(mesh_root_path)
-	if _mesh_root == null:
-		BugTracker.dump_critical_error(
-			"Enemy: MeshRoot not found at path %s" % mesh_root_path,
-			get_script().resource_path if get_script() != null else "enemy.gd"
-		)
-	else:
-		for part_name in EMISSIVE_PARTS:
-			var n: Node3D = _mesh_root.get_node_or_null(part_name)
-			if n != null:
-				_emissive_nodes.push_back(n)
+	_setup_visual()
 
 	_setup_navigation_agent()
 
@@ -98,6 +99,99 @@ func _setup_collision() -> void:
 	col.shape = cap
 	col.position.y = cap.height * 0.5
 	add_child(col)
+
+
+## Визуал врага. ActorSpawner собирает врага кодом (Enemy.new()), поэтому
+## MeshRoot создаётся здесь, а способ наполнения выбирается через mesh_mode —
+## позже подмена заглушки на GLB не затрагивает остальной код Enemy.
+func _setup_visual() -> void:
+	_mesh_root = get_node_or_null(mesh_root_path)
+	if _mesh_root == null:
+		_report_once("mesh_root", "Enemy: MeshRoot отсутствует — собираю процедурного робота.")
+		_mesh_root = Node3D.new()
+		_mesh_root.name = "MeshRoot"
+		add_child(_mesh_root)
+
+	# Пересборка визуала должна освобождать старые части сразу: queue_free()
+	# оставил бы старые имена занятыми до конца кадра, и новые Eye_L/Eye_R
+	# получили бы автоматические имена — EMISSIVE_PARTS их не нашёл бы.
+	for child in _mesh_root.get_children():
+		_mesh_root.remove_child(child)
+		child.free()
+
+	_emissive_nodes.clear()
+	match mesh_mode:
+		&"glb":
+			_spawn_glb_model(_mesh_root)
+		_:
+			if mesh_mode != &"procedural":
+				_report_once("mesh_mode", "Enemy: неизвестный mesh_mode '%s' — беру процедурного робота." % mesh_mode)
+			_spawn_procedural_robot(_mesh_root)
+
+	for part_name in EMISSIVE_PARTS:
+		var part: Node3D = _mesh_root.get_node_or_null(part_name)
+		if part != null:
+			_emissive_nodes.push_back(part)
+
+
+## Заглушка-робот: важна не красота, а читаемый силуэт — видно, куда враг
+## смотрит (голова и глаза сдвинуты по -Z, как и forward корпуса).
+func _spawn_procedural_robot(parent: Node) -> void:
+	_add_robot_part(parent, "Body", Vector3(0.6, 0.9, 0.4), Vector3(0.0, 0.9, 0.0), ROBOT_BODY_COLOR)
+	_add_robot_part(parent, "ChestStrip", Vector3(0.34, 0.08, 0.02), Vector3(0.0, 1.05, -0.21), ROBOT_EYE_COLOR, true)
+	_add_robot_part(parent, "Head", Vector3(0.35, 0.35, 0.35), Vector3(0.0, 1.55, -0.05), ROBOT_BODY_COLOR.lightened(0.15))
+	_add_robot_part(parent, "Eye_L", Vector3(0.05, 0.05, 0.02), Vector3(-0.08, 1.57, -0.235), ROBOT_EYE_COLOR, true)
+	_add_robot_part(parent, "Eye_R", Vector3(0.05, 0.05, 0.02), Vector3(0.08, 1.57, -0.235), ROBOT_EYE_COLOR, true)
+	_add_robot_part(parent, "Arm", Vector3(0.12, 0.5, 0.12), Vector3(0.25, 1.0, -0.25), ROBOT_BODY_COLOR.darkened(0.2))
+
+
+## Модель из glb_path. Если файла нет или он не загрузился — процедурная
+## заглушка, а не пустой враг: игра остаётся играбельной без ассетов.
+func _spawn_glb_model(parent: Node) -> void:
+	var packed: PackedScene = null
+	if ResourceLoader.exists(glb_path):
+		packed = load(glb_path) as PackedScene
+	if packed == null:
+		_report_once("glb_missing", "Enemy: GLB недоступен (%s) — беру процедурного робота." % glb_path)
+		_spawn_procedural_robot(parent)
+		return
+	var model: Node = packed.instantiate()
+	if model == null:
+		_report_once("glb_instantiate", "Enemy: GLB не инстанцируется (%s) — беру процедурного робота." % glb_path)
+		_spawn_procedural_robot(parent)
+		return
+	parent.add_child(model)
+	_glb_animation = model.get_node_or_null("AnimationPlayer") as AnimationPlayer
+
+
+func _add_robot_part(parent: Node, part_name: String, size: Vector3, at: Vector3, color: Color, emissive: bool = false) -> void:
+	var box := BoxMesh.new()
+	box.size = size
+	var inst := MeshInstance3D.new()
+	inst.name = part_name
+	inst.mesh = box
+	inst.position = at
+	_apply_material(inst, color, emissive)
+	parent.add_child(inst)
+
+
+func _apply_material(inst: MeshInstance3D, color: Color, emissive: bool = false) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.7
+	if emissive:
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = 1.5
+	inst.material_override = mat
+
+
+## Разовое сообщение на ключ: 8 врагов не должны давать 8 одинаковых строк.
+func _report_once(key: String, message: String) -> void:
+	if _reported_visual_issues.has(key):
+		return
+	_reported_visual_issues[key] = true
+	BugTracker.step(message)
 
 
 func _setup_navigation_agent() -> void:
