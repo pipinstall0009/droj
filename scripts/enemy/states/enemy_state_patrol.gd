@@ -37,17 +37,19 @@ func physics_process(delta: float) -> void:
 		_trigger_lookaround()
 	
 	_wander_timer -= delta
-	if not _has_wander_target or _wander_timer <= 0.0 or nav.is_navigation_finished():
+	# Без навмеша is_navigation_finished() не срабатывает, поэтому цель считается
+	# достигнутой и по фактическому расстоянию — иначе NPC стоит на одной точке.
+	var arrive_sq: float = _enemy.NAV_ARRIVE_DISTANCE * _enemy.NAV_ARRIVE_DISTANCE
+	var arrived: bool = _has_wander_target \
+			and _enemy.global_position.distance_squared_to(_wander_target) <= arrive_sq
+	if not _has_wander_target or _wander_timer <= 0.0 or arrived or nav.is_navigation_finished():
 		_pick_wander_target()
 		_wander_timer = WANDER_PICK_COOLDOWN
 		nav.target_position = _wander_target
 
-	if _has_wander_target and not nav.is_navigation_finished():
-		var next_pos: Vector3 = nav.get_next_path_position()
-		var dir: Vector3 = next_pos - _enemy.global_position
-		dir.y = 0.0
-		if dir.length_squared() > 0.0001:
-			dir = dir.normalized()
+	if _has_wander_target:
+		var dir: Vector3 = _enemy.get_move_direction(_wander_target)
+		if dir != Vector3.ZERO:
 			# Apply patrol speed factor for variety
 			_enemy.set_movement_intent(dir * _enemy.speed * _patrol_speed_factor, true)
 			_enemy.face_direction(dir, delta, _enemy.MESH_TURN_RATE)

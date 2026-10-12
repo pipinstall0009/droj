@@ -27,6 +27,15 @@ func _init(enemy: Enemy) -> void:
 	_state_dead.initialize(enemy, self)
 
 
+## Запуск машины: вход в начальное состояние ровно один раз.
+## Отдельный метод, потому что transition_to() намеренно игнорирует переход
+## в уже текущее состояние (защита от повторного enter/exit).
+func start() -> void:
+	var initial: EnemyState = _get_state(current_state)
+	if initial != null:
+		initial.enter()
+
+
 func transition_to(new_state: int) -> void:
 	if new_state == current_state:
 		return

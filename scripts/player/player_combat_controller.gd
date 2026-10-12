@@ -1,8 +1,8 @@
 extends Node
 ## ============================================================================
 ## PLAYER COMBAT CONTROLLER — отвечает ТОЛЬКО за боевую логику игрока:
-##   старт атаки, combo_step, combo timer, hit detection, генерацию
-##   уникального attack_id, вызов take_damage, завершение атаки (фазы).
+##   старт атаки, combo_step, combo timer, hit detection, вызов
+##   take_damage, завершение атаки (фазы).
 ## НЕ изменяет velocity, не управляет камерой, не создаёт модель, не управляет
 ## UI напрямую, не создаёт врагов. Глобальное состояние меняется только через
 ## EventBus. К private-полям игрока НЕ обращается — только через публичные
@@ -20,9 +20,6 @@ const ATTACK_RADIUS := 2.5
 const ATTACK_HALF_ANGLE := deg_to_rad(65.0)
 # Магнитный доводчик разворота перед ударом (Strike Magnetism).
 const MAGNET_RADIUS := 4.0
-
-# Уникальный ID для каждой атаки (защита от двойного урона).
-static var _attack_id_counter: int = 0
 
 # --- Combat Juice (Hitstop + Screen Flash) ---
 const HITSTOP_BASE_DURATION: float = 0.06
@@ -109,9 +106,6 @@ func resolve_hits() -> void:
 	var origin := _player.get_player_position()
 	var hit_any := false
 	var total_damage := 0.0
-	# Генерируем уникальный ID для этой атаки.
-	var this_attack_id: int = _attack_id_counter
-	_attack_id_counter += 1
 	for node in _player.get_tree().get_nodes_in_group("enemies"):
 		if node is not Enemy:
 			continue
@@ -130,8 +124,7 @@ func resolve_hits() -> void:
 		enemy.take_damage(
 			damage,
 			origin,
-			float(combo_step),
-			this_attack_id
+			float(combo_step)
 		)
 		_player.emit_attacked(enemy)
 		EventBus.camera_impulse_requested.emit(forward, 0.4)
@@ -171,7 +164,9 @@ func execute_strike_magnetism() -> void:
 		if dir_to_target.length_squared() > 0.01:
 			# Мгновенный доворот КОРПУСА к цели (камеру не ломаем — она от мыши).
 			# После удара корпус плавно вернётся к направлению взгляда (AIM_LERP).
-			_player.apply_facing_yaw(atan2(dir_to_target.x, dir_to_target.z))
+			# Forward корпуса = -basis.z, поэтому знаки инвертируются — та же
+			# конвенция, что в Enemy.face_direction().
+			_player.apply_facing_yaw(atan2(-dir_to_target.x, -dir_to_target.z))
 		BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
 
 ## Применяет «сочность» боя: вариативный hitstop + визуальная обратная связь.

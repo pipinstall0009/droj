@@ -123,4 +123,4 @@ func _draw_player_triangle(center: Vector2, size: float, angle: float, color: Co
 		center + Vector2(cos(angle + 2.5), sin(angle + 2.5)) * size,
 		center + Vector2(cos(angle - 2.5), sin(angle - 2.5)) * size
 	])
-	draw_primitive(points, color)
+	draw_colored_polygon(points, color)

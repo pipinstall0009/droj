@@ -458,7 +458,7 @@ func _spawn_dash_trail() -> void:
 	sphere.radius = 0.1
 	sphere.height = 0.2
 	_dash_trail.draw_pass_1 = sphere
-	_dash_trail.set_surface_material(0, mat)
+	_dash_trail.set_surface_override_material(0, mat)
 
 	add_child(_dash_trail)
 	_dash_trail.emitting = true

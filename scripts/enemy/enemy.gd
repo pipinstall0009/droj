@@ -64,6 +64,7 @@ func _ready() -> void:
 	current_hp = max_hp
 	collision_layer = COLLISION_LAYER_ENEMY
 	collision_mask = COLLISION_MASK_WORLD
+	_setup_collision()
 
 	_mesh_root = get_node_or_null(mesh_root_path)
 	if _mesh_root == null:
@@ -80,9 +81,23 @@ func _ready() -> void:
 	_setup_navigation_agent()
 
 	_state_machine = EnemyStateMachine.new(self)
-	_state_machine.transition_to(EnemyStateMachine.State.PATROL)
+	_state_machine.start()
 
 	EventBus.enemy_spawned.emit(self)
+
+
+## Форма тела врага: ActorSpawner собирает врага через Enemy.new(), поэтому
+## CollisionShape3D создаётся кодом. Без неё тело не сталкивается с полом.
+func _setup_collision() -> void:
+	var col := CollisionShape3D.new()
+	col.name = "Collision"
+	var cap := CapsuleShape3D.new()
+	# Радиус совпадает с радиусом NavigationAgent3D — тело вписывается в навмеш.
+	cap.radius = NAV_AGENT_RADIUS
+	cap.height = 1.8
+	col.shape = cap
+	col.position.y = cap.height * 0.5
+	add_child(col)
 
 
 func _setup_navigation_agent() -> void:
@@ -114,7 +129,7 @@ func _physics_process(delta: float) -> void:
 
 	if _use_navmesh and _nav_agent != null and _nav_agent.avoidance_enabled:
 		# Async avoidance: set nav velocity, move_and_slide deferred to callback
-		_nav_agent.desired_velocity = full_intent
+		_nav_agent.velocity = full_intent
 	else:
 		velocity = full_intent
 		move_and_slide()
@@ -195,6 +210,24 @@ func get_player() -> Node3D:
 
 
 # --- Helpers used by states ---
+
+## Направление движения к цели. Опирается на путь NavigationAgent3D, но если
+## навигационных данных нет (в мире нет NavigationRegion3D) или путь пуст,
+## Godot возвращает позицию самого агента — тогда идём напрямую к цели,
+## иначе NPC не двигается вообще.
+func get_move_direction(target: Vector3) -> Vector3:
+	var dir: Vector3 = target - global_position
+	dir.y = 0.0
+	if _nav_agent != null:
+		var path_dir: Vector3 = _nav_agent.get_next_path_position() - global_position
+		path_dir.y = 0.0
+		if path_dir.length_squared() > 0.01:
+			dir = path_dir
+	if dir.length_squared() < 0.0001:
+		return Vector3.ZERO
+	return dir.normalized()
+
+
 func face_direction(dir: Vector3, delta: float, turn_rate: float) -> void:
 	if _mesh_root == null:
 		return
