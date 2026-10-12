@@ -256,6 +256,20 @@ func build_village() -> void:
 	_build_log_pile(Vector3(-10, 0, 0))
 	_build_debris(Vector3(4, 0, 7))
 
+	# --- Утварь деревни: колодец-ориентир, указатели на развилках, бочки, стога
+	# и телега. Позиции выбраны с запасом не меньше ~2.5 м от изб, столбов и костров —
+	# чтобы ничего не пересекалось и не появилось случайных «вросших» друг в друга
+	# предметов. Крупные предметы получают коллизию, мелкая утварь — нет.
+	_build_well(Vector3(2.0, 0.0, 8.0))
+	_build_signpost(Vector3(-4.0, 0.0, 3.0), PI * 0.25)
+	_build_signpost(Vector3(4.0, 0.0, -3.0), -PI * 0.75)
+	_build_barrel_cluster(Vector3(-3.0, 0.0, -8.0))
+	_build_barrel_cluster(Vector3(15.0, 0.0, -4.0))
+	_build_haystack(Vector3(-14.0, 0.0, -8.0), 1.3, 1.8)
+	_build_haystack(Vector3(15.0, 0.0, 7.0), 1.1, 1.5)
+	_build_haystack(Vector3(7.0, 0.0, 15.0), 1.4, 2.0)
+	_build_cart(Vector3(5.5, 0.0, 8.5), PI * 0.5)
+
 
 func _build_house(pos: Vector3, yaw: float) -> void:
 	var body := StaticBody3D.new()
@@ -556,6 +570,173 @@ func _build_debris(pos: Vector3) -> void:
 		debris.position = pos + offset
 		debris.rotation = Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, TAU), rng.randf_range(-0.5, 0.5))
 		_world_node.add_child(debris)
+
+
+# ------------------------------------------------------------------ утварь деревни
+
+## Мелкая деталь: коробка с готовым материалом внутри уже созданного узла.
+func _add_box_visual(parent: Node3D, size: Vector3, at: Vector3, mat: Material, yaw: float = 0.0) -> void:
+	var inst := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	inst.mesh = box
+	inst.set_surface_override_material(0, mat)
+	inst.position = at
+	inst.rotation.y = yaw
+	parent.add_child(inst)
+
+
+## Мелкая деталь: цилиндр с готовым материалом внутри уже созданного узла.
+func _add_cylinder_visual(parent: Node3D, top_r: float, bottom_r: float, height: float,
+		segments: int, at: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> void:
+	var inst := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = top_r
+	cyl.bottom_radius = bottom_r
+	cyl.height = height
+	cyl.radial_segments = segments
+	inst.mesh = cyl
+	inst.set_surface_override_material(0, mat)
+	inst.position = at
+	inst.rotation = rot
+	parent.add_child(inst)
+
+
+## Простой цилиндрический коллайдер: крупный предмет не должен пропускать игрока сквозь себя.
+func _add_cylinder_collider(parent: Node3D, radius: float, height: float, at: Vector3,
+		rot: Vector3 = Vector3.ZERO) -> void:
+	var col := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	col.shape = shape
+	col.position = at
+	col.rotation = rot
+	parent.add_child(col)
+
+
+## Колодец: ориентир в центре деревни — сруб, ворот на столбах и крыша.
+func _build_well(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	_world_node.add_child(body)
+
+	var wood := _get_or_create_material(&"well_wood", Color(0.26, 0.19, 0.12), 1.0)
+	var roof_mat := _get_or_create_material(&"well_roof", Color(0.21, 0.2, 0.19), 0.8)
+	var metal := _get_or_create_material(&"well_metal", Color(0.18, 0.19, 0.21), 0.5, 0.7)
+
+	# Сруб: три венца, каждый чуть провёрнут — колодец не читается одним кубом.
+	for i in range(3):
+		_add_box_visual(body, Vector3(1.4, 0.18, 1.4), Vector3(0.0, 0.12 + i * 0.24, 0.0),
+				wood, (i % 2) * 0.09)
+
+	# Столбы ворота и двускатная крыша.
+	for x in [-0.6, 0.6]:
+		_add_box_visual(body, Vector3(0.12, 1.2, 0.12), Vector3(x, 1.0, 0.0), wood)
+	var roof := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(1.9, 0.5, 1.1)
+	roof.mesh = prism
+	roof.set_surface_override_material(0, roof_mat)
+	roof.position.y = 1.85
+	body.add_child(roof)
+
+	# Ворот: горизонтальный цилиндр между столбами плюс рукоятка сбоку.
+	_add_cylinder_visual(body, 0.07, 0.07, 1.2, 6, Vector3(0.0, 1.35, 0.0), metal,
+			Vector3(0.0, 0.0, PI * 0.5))
+	_add_cylinder_visual(body, 0.05, 0.05, 0.4, 6, Vector3(0.75, 1.35, 0.0), metal)
+
+	_add_cylinder_collider(body, 0.85, 1.1, Vector3(0.0, 0.55, 0.0))
+
+
+## Указатель у дороги: столб и две доски, развёрнутые в разные стороны.
+func _build_signpost(pos: Vector3, yaw: float) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = yaw
+	_world_node.add_child(body)
+
+	var wood := _get_or_create_material(&"signpost_wood", Color(0.3, 0.22, 0.13), 1.0)
+	var board_mat := _get_or_create_material(&"signpost_board", Color(0.35, 0.26, 0.16), 1.0)
+
+	_add_box_visual(body, Vector3(0.12, 2.0, 0.12), Vector3(0.0, 1.0, 0.0), wood)
+	# Доски смещены вбок от столба и повёрнуты крест-накрест: читается развилка,
+	# а не один флажок на палке.
+	_add_box_visual(body, Vector3(0.9, 0.22, 0.06), Vector3(0.35, 1.72, 0.0), board_mat)
+	_add_box_visual(body, Vector3(0.06, 0.22, 0.9), Vector3(0.0, 1.45, -0.35), board_mat)
+
+	_add_cylinder_collider(body, 0.14, 2.0, Vector3(0.0, 1.0, 0.0))
+
+
+## Стог сена: цилиндр с конусной вершиной — дешёвая вариативность силуэта на периферии.
+func _build_haystack(pos: Vector3, radius: float, height: float) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	_world_node.add_child(body)
+
+	var hay := _get_or_create_material(&"haystack", Color(0.42, 0.34, 0.16), 1.0)
+	_add_cylinder_visual(body, radius, radius * 1.05, height * 0.7, 8,
+			Vector3(0.0, height * 0.35, 0.0), hay)
+	_add_cylinder_visual(body, 0.05, radius, height * 0.35, 8,
+			Vector3(0.0, height * 0.875, 0.0), hay)
+	_add_cylinder_collider(body, radius * 0.95, height, Vector3(0.0, height * 0.5, 0.0))
+
+
+## Бочки: две стоят, одна лежит. Материалы общие, поэтому кластер стоит 3 объекта,
+## а не три набора ресурсов.
+func _build_barrel_cluster(pos: Vector3) -> void:
+	var wood := _get_or_create_material(&"barrel_wood", Color(0.31, 0.2, 0.11), 1.0)
+	var hoop := _get_or_create_material(&"barrel_hoop", Color(0.19, 0.2, 0.22), 0.5, 0.7)
+
+	for cfg in [
+		{ "off": Vector3(0.0, 0.0, 0.0), "lying": false },
+		{ "off": Vector3(0.75, 0.0, 0.3), "lying": false },
+		{ "off": Vector3(0.35, 0.0, -0.85), "lying": true },
+	]:
+		var barrel := StaticBody3D.new()
+		barrel.position = pos + cfg.off
+		_world_node.add_child(barrel)
+
+		var lying: bool = cfg.lying
+		# Лежащая бочка — тот же цилиндр, повёрнутый на бок: новых ресурсов ноль,
+		# а силуэт отличается, поэтому кластер не выглядит копипастой.
+		var mesh_rot := Vector3(0.0, 0.0, PI * 0.5) if lying else Vector3.ZERO
+		var mesh_at := Vector3(0.0, 0.3, 0.0) if lying else Vector3(0.0, 0.45, 0.0)
+		_add_cylinder_visual(barrel, 0.3, 0.3, 0.9, 8, mesh_at, wood, mesh_rot)
+		# Обруч смещён вдоль оси бочки: у лежащей — по X, у стоящей — по Y.
+		var hoop_at := mesh_at + (Vector3(0.22, 0.0, 0.0) if lying else Vector3(0.0, 0.2, 0.0))
+		_add_cylinder_visual(barrel, 0.32, 0.32, 0.06, 8, hoop_at, hoop, mesh_rot)
+		_add_cylinder_collider(barrel, 0.32, 0.9, mesh_at, mesh_rot)
+
+
+## Телега: кузов, борта, четыре колеса и оглобли — единственный крупный «сюжетный» предмет.
+func _build_cart(pos: Vector3, yaw: float) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = yaw
+	_world_node.add_child(body)
+
+	var wood := _get_or_create_material(&"cart_wood", Color(0.29, 0.2, 0.12), 1.0)
+	var metal := _get_or_create_material(&"cart_metal", Color(0.2, 0.21, 0.23), 0.6, 0.5)
+
+	_add_box_visual(body, Vector3(1.2, 0.25, 2.3), Vector3(0.0, 0.65, 0.0), wood)
+	_add_box_visual(body, Vector3(0.08, 0.35, 2.3), Vector3(-0.6, 0.9, 0.0), wood)
+	_add_box_visual(body, Vector3(0.08, 0.35, 2.3), Vector3(0.6, 0.9, 0.0), wood)
+	_add_box_visual(body, Vector3(1.2, 0.35, 0.08), Vector3(0.0, 0.9, 1.15), wood)
+	# Оглобли уходят вперёд по -Z — в сторону движения телеги.
+	for x in [-0.35, 0.35]:
+		_add_box_visual(body, Vector3(0.08, 0.08, 1.4), Vector3(x, 0.6, -1.6), wood)
+	for z in [-0.75, 0.75]:
+		for x in [-0.68, 0.68]:
+			_add_cylinder_visual(body, 0.45, 0.45, 0.1, 10, Vector3(x, 0.45, z), metal,
+					Vector3(0.0, 0.0, PI * 0.5))
+
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.4, 1.1, 2.4)
+	col.shape = shape
+	col.position.y = 0.55
+	body.add_child(col)
 
 
 # ------------------------------------------------------------------ рельеф и растительность
