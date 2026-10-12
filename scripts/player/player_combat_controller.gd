@@ -164,7 +164,9 @@ func execute_strike_magnetism() -> void:
 		if dir_to_target.length_squared() > 0.01:
 			# Мгновенный доворот КОРПУСА к цели (камеру не ломаем — она от мыши).
 			# После удара корпус плавно вернётся к направлению взгляда (AIM_LERP).
-			_player.apply_facing_yaw(atan2(dir_to_target.x, dir_to_target.z))
+			# Forward корпуса = -basis.z, поэтому знаки инвертируются — та же
+			# конвенция, что в Enemy.face_direction().
+			_player.apply_facing_yaw(atan2(-dir_to_target.x, -dir_to_target.z))
 		BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
 
 ## Применяет «сочность» боя: вариативный hitstop + визуальная обратная связь.
