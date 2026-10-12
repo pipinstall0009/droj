@@ -12,3 +12,6 @@ export_presets.cfg
 
 # Build output
 builds/
+
+# Local screenshot artifacts (documentation shots belong in docs/screenshots/)
+screenshots/
