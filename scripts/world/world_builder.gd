@@ -219,12 +219,31 @@ func build_village() -> void:
 	_build_house(Vector3(-3.0, 0.0, 10.0), PI * 0.75)
 
 	# --- Фонарные столбы (ртутный свет, мигание) вдоль дорог.
-	for pos in [Vector3(-9, 0, -3), Vector3(0, 0, 5), Vector3(9, 0, 3), Vector3(5, 0, -9), Vector3(-5, 0, -11), Vector3(12, 0, 0)]:
-		_build_lamp(pos)
+	# "light": true — реальный OmniLight3D только у трёх столбов, по одному на
+	# каждый подход к деревне (запад / центр / восток). Остальные — emissive-суррогат:
+	# шар остаётся ярким и его подхватывает Glow, но он не занимает свет в
+	# кластеризации Forward+ и не платит за фрагментный шейдер на всей геометрии.
+	for cfg in [
+		{ "pos": Vector3(-9, 0, -3), "light": true },
+		{ "pos": Vector3(0, 0, 5), "light": true },
+		{ "pos": Vector3(9, 0, 3), "light": true },
+		{ "pos": Vector3(5, 0, -9), "light": false },
+		{ "pos": Vector3(-5, 0, -11), "light": false },
+		{ "pos": Vector3(12, 0, 0), "light": false },
+	]:
+		_build_lamp(cfg.pos, cfg.light)
 
 	# --- Костры в бочках — тёплые пятна света среди холода.
-	for pos in [Vector3(-11, 0, 4), Vector3(11, 0, -4), Vector3(0, 0, 11), Vector3(-6, 0, -9)]:
-		_build_fire_barrel(pos)
+	# Реальный огонь горит у одной бочки — той, что попадает в первый обзор
+	# игрока от точки спавна (он смотрит в -Z). У остальных остаются тлеющие
+	# угли с эмиссией: зарево видно, свет в кластеризации не тратится.
+	for cfg in [
+		{ "pos": Vector3(-11, 0, 4), "light": false },
+		{ "pos": Vector3(11, 0, -4), "light": false },
+		{ "pos": Vector3(0, 0, 11), "light": false },
+		{ "pos": Vector3(-6, 0, -9), "light": true },
+	]:
+		_build_fire_barrel(cfg.pos, cfg.light)
 
 	# Деревья и забор собираются через MultiMesh в build_terrain().
 
@@ -301,7 +320,8 @@ func _configure_omni(light: OmniLight3D) -> void:
 
 ## with_light=false — emissive-суррогат без OmniLight3D: яркий шар-«ртуть»
 ## остаётся (Glow его подхватывает), но объект не занимает свет в кластеризации
-## forward+. В деревне реальный свет — только у 2 ключевых фонарей (план 2b.3).
+## forward+. В деревне реальный свет — только у трёх ключевых фонарей, по одному
+## на каждый подход (см. build_village).
 func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	var pole := StaticBody3D.new()
 	pole.position = pos
@@ -342,26 +362,28 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	col.position.y = 1.7
 	pole.add_child(col)
 
-	# Ртутный свет — холодно-зелёный, мигающий. ТЕНИ ВЫКЛЮЧЕНЫ: 5 фонарей +
-	# 3 костра с тенями = 8 теневых куб-мапов омни-светов, которые удваивают
-	# геометрию (draw calls 933, primitives 632k) и дают артефактные полосы.
-	# Глубину дают SSAO + единственная тень луны.
-	var light := OmniLight3D.new()
-	light.light_color = Color(0.78, 0.88, 0.66)
-	light.light_energy = 4.5
-	light.omni_range = 13.0
-	light.shadow_enabled = false
-	# Умеренная инжекция в туман: soft God Rays БЕЗ белых полос-артефактов
-	# (завышенный light_volumetric_fog_energy даёт хаотичную сетку линий).
-	light.light_volumetric_fog_energy = 0.6
-	light.position.y = 3.4
-	pole.add_child(light)
-	_configure_omni(light)
-	_lamp_lights.append(light)
+	# Ртутный свет — холодно-зелёный, мигающий. ТЕНИ ВЫКЛЮЧЕНЫ: теневые куб-мапы
+	# омни-светов удваивают геометрию и дают артефактные полосы — глубину дают
+	# SSAO и единственная тень луны.
+	# with_light=false: столб остаётся видимым (эмиссивный шар + Glow), но без
+	# OmniLight3D — так бюджет источников света остаётся под контролем на слабом железе.
+	if with_light:
+		var light := OmniLight3D.new()
+		light.light_color = Color(0.78, 0.88, 0.66)
+		light.light_energy = 4.5
+		light.omni_range = 13.0
+		light.shadow_enabled = false
+		# Умеренная инжекция в туман: soft God Rays БЕЗ белых полос-артефактов
+		# (завышенный light_volumetric_fog_energy даёт хаотичную сетку линий).
+		light.light_volumetric_fog_energy = 0.6
+		light.position.y = 3.4
+		pole.add_child(light)
+		_configure_omni(light)
+		_lamp_lights.append(light)
 
 
 ## with_light=false — только emissive-угли (Glow + тёплое зарево без OmniLight3D).
-## В деревне реальный огонь горит у1 ключевой бочки (план 2b.3).
+## В деревне реальный огонь горит у одной ключевой бочки (см. build_village).
 func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	var barrel := StaticBody3D.new()
 	barrel.position = pos
@@ -402,17 +424,20 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	col.position.y = 0.48
 	barrel.add_child(col)
 
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.58, 0.22)
-	light.light_energy = 5.5
-	light.omni_range = 11.0
-	light.shadow_enabled = false
-	# Умеренная инжекция: мягкие лучи костра без артефактов тумана.
-	light.light_volumetric_fog_energy = 0.4
-	light.position.y = 1.1
-	barrel.add_child(light)
-	_configure_omni(light)
-	_lamp_lights.append(light)
+	# with_light=false: угли остаются эмиссивными (Glow даёт зарево), но свет в
+	# кластеризации не тратится — бюджет источников держим под 60 FPS на слабом железе.
+	if with_light:
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.58, 0.22)
+		light.light_energy = 5.5
+		light.omni_range = 11.0
+		light.shadow_enabled = false
+		# Умеренная инжекция: мягкие лучи костра без артефактов тумана.
+		light.light_volumetric_fog_energy = 0.4
+		light.position.y = 1.1
+		barrel.add_child(light)
+		_configure_omni(light)
+		_lamp_lights.append(light)
 
 
 ## Коммит массива трансформов в один MultiMeshInstance3D (1 draw call вместо N).
