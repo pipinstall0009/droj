@@ -210,6 +210,24 @@ func get_player() -> Node3D:
 
 
 # --- Helpers used by states ---
+
+## Направление движения к цели. Опирается на путь NavigationAgent3D, но если
+## навигационных данных нет (в мире нет NavigationRegion3D) или путь пуст,
+## Godot возвращает позицию самого агента — тогда идём напрямую к цели,
+## иначе NPC не двигается вообще.
+func get_move_direction(target: Vector3) -> Vector3:
+	var dir: Vector3 = target - global_position
+	dir.y = 0.0
+	if _nav_agent != null:
+		var path_dir: Vector3 = _nav_agent.get_next_path_position() - global_position
+		path_dir.y = 0.0
+		if path_dir.length_squared() > 0.01:
+			dir = path_dir
+	if dir.length_squared() < 0.0001:
+		return Vector3.ZERO
+	return dir.normalized()
+
+
 func face_direction(dir: Vector3, delta: float, turn_rate: float) -> void:
 	if _mesh_root == null:
 		return

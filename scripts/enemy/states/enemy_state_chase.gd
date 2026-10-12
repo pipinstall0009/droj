@@ -43,15 +43,9 @@ func physics_process(delta: float) -> void:
 		_repath_timer = REPATH_INTERVAL
 		nav.target_position = p.global_position
 
-	if not nav.is_navigation_finished():
-		var next_pos: Vector3 = nav.get_next_path_position()
-		var dir: Vector3 = next_pos - _enemy.global_position
-		dir.y = 0.0
-		if dir.length_squared() > 0.0001:
-			dir = dir.normalized()
-			_enemy.set_movement_intent(dir * _enemy.speed, true)
-			_enemy.face_direction(dir, delta, _enemy.MESH_TURN_RATE)
-		else:
-			_enemy.set_movement_intent(Vector3.ZERO, true)
+	var dir: Vector3 = _enemy.get_move_direction(p.global_position)
+	if dir != Vector3.ZERO:
+		_enemy.set_movement_intent(dir * _enemy.speed, true)
+		_enemy.face_direction(dir, delta, _enemy.MESH_TURN_RATE)
 	else:
 		_enemy.set_movement_intent(Vector3.ZERO, true)
