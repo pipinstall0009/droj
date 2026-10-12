@@ -12,6 +12,8 @@ const WORLD_SCENE := preload("res://scenes/world.tscn")
 const SETTLE_SECONDS := 1.0
 ## Части процедурного робота: Body, ChestStrip, Head, Eye_L, Eye_R, Arm.
 const EXPECTED_PARTS := 6
+## Столько врагов создаёт ActorSpawner (world.gd: TOTAL_ENEMIES).
+const EXPECTED_ENEMIES := 8
 ## Имена из Enemy.EMISSIVE_PARTS — на них завязаны штатные эффекты.
 const EMISSIVE_PARTS: Array[String] = ["Eye_L", "Eye_R", "ChestStrip"]
 
@@ -21,9 +23,15 @@ func _ready() -> void:
 	add_child(world)
 	await get_tree().create_timer(SETTLE_SECONDS).timeout
 
+	# Изоляция: тест проверяет визуал врагов, а не их выживаемость в бою.
+	# Пока игрок в мире, он успевает убить врага до проверки, и тест флакает.
+	for player in get_tree().get_nodes_in_group("player"):
+		player.queue_free()
+	await get_tree().process_frame
+
 	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
-	if enemies.is_empty():
-		printerr("[visual-test] FAIL: в мире нет врагов")
+	if enemies.size() != EXPECTED_ENEMIES:
+		printerr("[visual-test] FAIL: ожидалось %d врагов, получено %d" % [EXPECTED_ENEMIES, enemies.size()])
 		get_tree().quit(1)
 		return
 
