@@ -4,12 +4,12 @@ func _init() -> void:
 	call_deferred(&"_run")
 
 func _run() -> void:
-	var packed := load("res://scenes/world.tscn")
+	var packed := load("res://scenes/world.tscn") as PackedScene
 	if packed == null:
 		print("FAILED load world")
 		quit(1)
 		return
-	var scene := packed.instantiate()
+	var scene: Node = packed.instantiate()
 	root.add_child(scene)
 	root.current_scene = scene
 	# Ждём несколько кадров для стабилизации камеры и рендера.

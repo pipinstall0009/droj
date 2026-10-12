@@ -80,7 +80,7 @@ func _ready() -> void:
 	_setup_navigation_agent()
 
 	_state_machine = EnemyStateMachine.new(self)
-	_state_machine.transition_to(EnemyStateMachine.State.PATROL)
+	_state_machine.start()
 
 	EventBus.enemy_spawned.emit(self)
 
@@ -114,7 +114,7 @@ func _physics_process(delta: float) -> void:
 
 	if _use_navmesh and _nav_agent != null and _nav_agent.avoidance_enabled:
 		# Async avoidance: set nav velocity, move_and_slide deferred to callback
-		_nav_agent.desired_velocity = full_intent
+		_nav_agent.velocity = full_intent
 	else:
 		velocity = full_intent
 		move_and_slide()

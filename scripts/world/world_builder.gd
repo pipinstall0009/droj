@@ -183,7 +183,7 @@ func build_ground() -> void:
 	# игрок не проваливается под карту при микро-задержке инициализации сервера.
 	box.size = Vector3(90.0, 2.0, 90.0)
 	mesh.mesh = box
-	mesh.set_surface_material(0, soil)
+	mesh.set_surface_override_material(0, soil)
 	mesh.position.y = -1.0
 	ground.add_child(mesh)
 
@@ -206,7 +206,7 @@ func build_ground() -> void:
 		var rb := BoxMesh.new()
 		rb.size = cfg.size
 		road.mesh = rb
-		road.set_surface_material(0, road_mat)
+		road.set_surface_override_material(0, road_mat)
 		road.position = cfg.pos
 		_world_node.add_child(road)
 
@@ -252,7 +252,7 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	var wb := BoxMesh.new()
 	wb.size = Vector3(4.2, 2.6, 3.6)
 	walls.mesh = wb
-	walls.set_surface_material(0, wall_mat)
+	walls.set_surface_override_material(0, wall_mat)
 	walls.position.y = 1.3
 	body.add_child(walls)
 	# Крыша (низкополигональная призма).
@@ -260,7 +260,7 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	var prism := PrismMesh.new()
 	prism.size = Vector3(4.6, 1.4, 4.0)
 	roof.mesh = prism
-	roof.set_surface_material(0, roof_mat)
+	roof.set_surface_override_material(0, roof_mat)
 	roof.position.y = 2.9
 	body.add_child(roof)
 	# Свет в окне — жёлтый прямоугольник с эмиссией.
@@ -270,7 +270,7 @@ func _build_house(pos: Vector3, yaw: float) -> void:
 	var wnb := BoxMesh.new()
 	wnb.size = Vector3(0.55, 0.5, 0.05)
 	win.mesh = wnb
-	win.set_surface_material(0, win_mat)
+	win.set_surface_override_material(0, win_mat)
 	win.position = Vector3(0.0, 1.4, -1.81)
 	body.add_child(win)
 
@@ -316,7 +316,7 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	cm.height = 3.4
 	cm.radial_segments = 8
 	shaft.mesh = cm
-	shaft.set_surface_material(0, metal)
+	shaft.set_surface_override_material(0, metal)
 	shaft.position.y = 1.7
 	pole.add_child(shaft)
 
@@ -330,7 +330,7 @@ func _build_lamp(pos: Vector3, with_light: bool = true) -> void:
 	sp.radial_segments = 6
 	sp.rings = 4
 	lamp.mesh = sp
-	lamp.set_surface_material(0, lamp_mat)
+	lamp.set_surface_override_material(0, lamp_mat)
 	lamp.position.y = 3.35
 	pole.add_child(lamp)
 
@@ -376,7 +376,7 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	bm.height = 0.95
 	bm.radial_segments = 8
 	b.mesh = bm
-	b.set_surface_material(0, rust)
+	b.set_surface_override_material(0, rust)
 	b.position.y = 0.48
 	barrel.add_child(b)
 
@@ -390,7 +390,7 @@ func _build_fire_barrel(pos: Vector3, with_light: bool = true) -> void:
 	var ember_mat := _get_or_create_material(&"barrel_ember", Color(1.0, 0.45, 0.1),
 			1.0, 0.0, Color(1.0, 0.4, 0.08), 3.0)
 	ember.mesh = es
-	ember.set_surface_material(0, ember_mat)
+	ember.set_surface_override_material(0, ember_mat)
 	ember.position.y = 1.0
 	barrel.add_child(ember)
 
@@ -446,7 +446,7 @@ func _build_crate(pos: Vector3) -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.9, 0.9, 0.9)
 	m.mesh = bm
-	m.set_surface_material(0, wood)
+	m.set_surface_override_material(0, wood)
 	m.position.y = 0.45
 	crate.add_child(m)
 	var col := CollisionShape3D.new()
@@ -482,7 +482,7 @@ func _build_rock_cluster(pos: Vector3) -> void:
 		sm.radial_segments = 5
 		sm.rings = 3
 		m.mesh = sm
-		m.set_surface_material(0, mat)
+		m.set_surface_override_material(0, mat)
 		m.position.y = s * 0.35
 		m.rotation.z = rng.randf_range(-0.3, 0.3)
 		rock.add_child(m)
@@ -501,10 +501,11 @@ func _build_log_pile(pos: Vector3) -> void:
 	for i in range(3):
 		var log := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
-		cyl.radius = 0.15
+		cyl.top_radius = 0.15
+		cyl.bottom_radius = 0.15
 		cyl.height = 2.0
 		log.mesh = cyl
-		log.set_surface_material(0, wood_mat)
+		log.set_surface_override_material(0, wood_mat)
 		log.position = Vector3(pos.x, 0.15 + i * 0.25, pos.z)
 		log.rotation.z = PI * 0.5
 		log.rotation.y = i * 0.3

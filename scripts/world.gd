@@ -302,7 +302,7 @@ func _ensure_explosion_resources() -> void:
 
 	_explosion_mesh_gray = BoxMesh.new()
 	_explosion_mesh_gray.size = Vector3(0.25, 0.25, 0.25)
-	_explosion_mesh_gray.set_surface_material(0, gray_mat)
+	_explosion_mesh_gray.set_surface_override_material(0, gray_mat)
 
 	var hot_mat := StandardMaterial3D.new()
 	hot_mat.albedo_color = Color(1.0, 0.22, 0.12)
@@ -315,7 +315,7 @@ func _ensure_explosion_resources() -> void:
 
 	_explosion_mesh_hot = BoxMesh.new()
 	_explosion_mesh_hot.size = Vector3(0.25, 0.25, 0.25)
-	_explosion_mesh_hot.set_surface_material(0, hot_mat)
+	_explosion_mesh_hot.set_surface_override_material(0, hot_mat)
 
 	_explosion_process_material = ParticleProcessMaterial.new()
 	_explosion_process_material.direction = Vector3.UP
