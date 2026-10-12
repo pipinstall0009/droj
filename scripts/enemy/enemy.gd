@@ -64,6 +64,7 @@ func _ready() -> void:
 	current_hp = max_hp
 	collision_layer = COLLISION_LAYER_ENEMY
 	collision_mask = COLLISION_MASK_WORLD
+	_setup_collision()
 
 	_mesh_root = get_node_or_null(mesh_root_path)
 	if _mesh_root == null:
@@ -83,6 +84,20 @@ func _ready() -> void:
 	_state_machine.start()
 
 	EventBus.enemy_spawned.emit(self)
+
+
+## Форма тела врага: ActorSpawner собирает врага через Enemy.new(), поэтому
+## CollisionShape3D создаётся кодом. Без неё тело не сталкивается с полом.
+func _setup_collision() -> void:
+	var col := CollisionShape3D.new()
+	col.name = "Collision"
+	var cap := CapsuleShape3D.new()
+	# Радиус совпадает с радиусом NavigationAgent3D — тело вписывается в навмеш.
+	cap.radius = NAV_AGENT_RADIUS
+	cap.height = 1.8
+	col.shape = cap
+	col.position.y = cap.height * 0.5
+	add_child(col)
 
 
 func _setup_navigation_agent() -> void:
