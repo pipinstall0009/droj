@@ -139,7 +139,7 @@ func _add_vignette(parent: Node3D) -> void:
 	tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
 	var gradient := Gradient.new()
 	gradient.set_color(0, Color(0.0, 0.0, 0.0, 0.0))
-	gradient.set_color(1, Color(0.01, 0.02, 0.05, 0.55))
+	gradient.set_color(1, Color(0.01, 0.02, 0.05, 0.4))
 	var grad_tex := GradientTexture2D.new()
 	grad_tex.gradient = gradient
 	grad_tex.fill = GradientTexture2D.FILL_RADIAL

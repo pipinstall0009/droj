@@ -22,7 +22,7 @@ func attach_to(target: Node3D) -> void:
 func _ready() -> void:
 	# Снег живёт и на паузе: атмосфера не должна замирать вместе с геймплеем.
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	amount = 420
+	amount = 900
 	lifetime = 7.0
 	preprocess = 2.0
 	local_coords = false
