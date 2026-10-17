@@ -52,6 +52,8 @@ var pause_hint: Label
 var context_toast: Label
 var blood_vignette: ColorRect
 var coins_label: Label
+## ????????? ?????? ??????????: ?????????? ??? ReferenceHUD.
+var controls_box: Control
 
 var _current_target: Node = null
 var _coins: int = 0
@@ -334,6 +336,7 @@ func _initialize_ui_nodes() -> void:
 
 	# --- Панель управления (слева-снизу).
 	var controls := VBoxContainer.new()
+	controls_box = controls
 	controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	controls.offset_left = 16
 	controls.offset_top = -168

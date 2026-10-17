@@ -20,6 +20,7 @@ const WorldBuilder := preload("res://scripts/world/world_builder.gd")
 const ZoneSpawner := preload("res://scripts/world/zone_spawner.gd")
 const ActorSpawner := preload("res://scripts/spawning/actor_spawner.gd")
 const UIDirectorScript := preload("res://scripts/ui_director.gd")
+const ReferenceHudScript := preload("res://scripts/ui/reference_hud.gd")
 const MeshMerger := preload("res://scripts/world/props/mesh_merger.gd")
 
 const WORLD_SIZE: float = 500.0
@@ -133,7 +134,6 @@ func _ready() -> void:
 
 	_build_ui()
 	_spawn_enemies()
-	_build_hint_ui()
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
 
 
@@ -186,11 +186,34 @@ func _build_village() -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## HUD единого мира: HP-бар, миникарта зон, подсказки — самострой UIDirector.
+## HUD единого мира: два слоя.
+##   UIDirector — логика (смерть/победа/пауза/тосты), его старый HUD скрываем;
+##   ReferenceHUD — визуал по референсу (круглая миникарта, квест, виталы, слоты).
 func _build_ui() -> void:
 	_ui = UIDirectorScript.new()
 	_ui.name = "UI"
 	add_child(_ui)
+	_hide_legacy_hud()
+
+	var hud := ReferenceHudScript.new()
+	hud.name = "ReferenceHUD"
+	add_child(hud)
+
+
+## Убираем старые виджеты UIDirector (HP слева сверху, подсказки, монеты),
+## оставляя его панель цели и экраны смерти/победы/паузы.
+func _hide_legacy_hud() -> void:
+	for widget in [_ui.player_hp_bar, _ui.hp_lag_bar, _ui.player_hp_label,
+			_ui.hint_label, _ui.coins_label, _ui.dots_box, _ui.blood_vignette,
+			_ui.controls_box, _ui.target_panel, _ui.rhythm_label, _ui.blade_rect,
+			_ui.blade_rect.get_parent(), _ui.context_toast]:
+		if widget is CanvasItem:
+			(widget as CanvasItem).visible = false
+	# ?????? ????? ????????: UIDirector ????? ????? ???????? ????, ? ??????
+	# ??????? (???? ? ??????, ??????) ????????? ?????? ?????? HUD.
+	_ui.hint_label.text = ""
+	_ui.coins_label.text = ""
+	_ui.player_hp_label.text = ""
 
 
 ## 12 целей-врагов по зонам. Цель уровня — все 12 убиты.
@@ -259,6 +282,8 @@ func _process(delta: float) -> void:
 	if _stats_timer > 0.0:
 		return
 	_stats_timer = 0.5
+	if _stats_label == null:
+		return
 	var stats: Dictionary = _streamer.get_stats()
 	_stats_label.text = "чанков: %d · объектов: %d · MultiMesh: %d · огней: %d · FPS: %d" % [
 		int(stats["chunks"]), int(stats["instances"]), int(stats["mmi"]),
