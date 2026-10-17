@@ -20,6 +20,7 @@ const EMISSIVE_PARTS: Array[String] = ["Eye_L", "Eye_R", "ChestStrip"]
 
 func _ready() -> void:
 	var world: Node = WORLD_SCENE.instantiate()
+	world.set("world_seed", 12345)
 	add_child(world)
 	await get_tree().create_timer(SETTLE_SECONDS).timeout
 

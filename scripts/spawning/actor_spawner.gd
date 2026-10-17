@@ -27,11 +27,16 @@ func spawn_player() -> AdvancedPlayerController:
 
 ## Создаёт всех врагов и возвращает их массив. Сигнал died подключает world.gd,
 ## чтобы не привязывать спавнер к боевой логике уровня.
-func spawn_enemies() -> Array[Enemy]:
-	var spots := [
-		Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
-		Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
-	]
+## spots_override — точки из процедурной раскладки мира; пусто — запасной набор.
+func spawn_enemies(spots_override: Array[Vector3] = []) -> Array[Enemy]:
+	var spots: Array[Vector3] = []
+	if spots_override.is_empty():
+		spots.assign([
+			Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
+			Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
+		])
+	else:
+		spots = spots_override
 	# Защита от рассинхрона TOTAL_ENEMIES и списка точек: лишние враги не
 	# спавнятся с предупреждением вместо краша по индексу.
 	if _total_enemies > spots.size():

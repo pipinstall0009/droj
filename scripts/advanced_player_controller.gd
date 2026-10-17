@@ -43,15 +43,20 @@ const CAMERA_PITCH_UP_LIMIT := deg_to_rad(25.0)     # как высоко мож
 
 const MAX_HP := 150.0
 
-## GLB-модель главного героя (интеграция вместо процедурной сборки).
+## GLB-модель главного героя (резервный путь; по умолчанию — процедурная сборка).
 const PLAYER_MODEL_PATH := "res://assets/models/player/player.glb"
+
+## true — использовать GLB из PLAYER_MODEL_PATH (если файл на месте);
+## false — процедурная low-poly модель (по умолчанию).
+@export var use_glb_model: bool = false
 
 var hp := MAX_HP
 var alive := true
 var dash_cd := 0.0
 
 var _mesh_root: Node3D = null
-var _sword: MeshInstance3D = null
+var _sword: Node3D = null
+var _sword_tween_ref: Tween = null
 var _rig: Node3D = null
 ## Заполняется, если в сцене есть PlayerAnimationController (необязательно).
 var _anim: Node = null
@@ -161,20 +166,11 @@ func _build_body() -> void:
 	_mesh_root.name = "_mesh_root"
 	add_child(_mesh_root)
 
-	# Интеграция GLB-модели главного героя вместо процедурной сборки.
-	# Модель (Meshy) уже отмасштабирована до человеческого роста (~1.9 м):
-	# корень GLB имеет scale=1, а узел Mesh внутри — scale~0.000116. По данным
-	# AABB ноги модели находятся на Y = -0.952 относительно корня GLB, поэтому
-	# экземпляр поднимается на +0.952, чтобы ступни стояли на земле (Y = 0).
-	# Аниматор (PlayerAnimationController) колеблет только сам _mesh_root
-	# (position.y / rotation.x), а фиксированный подъём живёт на экземпляре.
-	var model: Node3D = preload(PLAYER_MODEL_PATH).instantiate() as Node3D
-	model.name = "PlayerModel"
-	model.position.y = 0.952
-	# GLB-конвенция: модель смотрит в -Z — совпадает с направлением движения
-	# и камеры (код использует -global_transform.basis.z). Масштаб 1.0 уже даёт
-	# правильный человеческий размер, поворот по умолчанию 0.
-	_mesh_root.add_child(model)
+	# Модель: процедурная low-poly сборка (по умолчанию) или GLB-ассет.
+	if use_glb_model and ResourceLoader.exists(PLAYER_MODEL_PATH):
+		_build_glb_model()
+	else:
+		_build_player_model()
 
 	var aura := OmniLight3D.new()
 	aura.light_color = Color(0.65, 0.75, 0.95)
@@ -183,6 +179,93 @@ func _build_body() -> void:
 	aura.omni_attenuation = 1.8
 	aura.position.y = 1.7
 	add_child(aura)
+
+
+## Опциональная GLB-модель: корень поднимается так, чтобы ступни стояли на
+## земле (AABB ног GLB уходит на -0.952 относительно корня), лицо — в -Z.
+func _build_glb_model() -> void:
+	var model: Node3D = load(PLAYER_MODEL_PATH).instantiate() as Node3D
+	if model == null:
+		_build_player_model()
+		return
+	model.name = "PlayerModel"
+	model.position.y = 0.952
+	_mesh_root.add_child(model)
+
+
+## Процедурная low-poly модель ГГ: ведьмак 90-х — тёмный плащ, белые волосы,
+## кошачьи глаза, медальон и меч в правой руке. Ноль внешних ассетов.
+## Ступни на y = 0, лицо смотрит в -Z (forward корпуса и камеры).
+func _build_player_model() -> void:
+	var model := Node3D.new()
+	model.name = "PlayerModel"
+	_mesh_root.add_child(model)
+
+	var coat := _make_material(Color(0.16, 0.17, 0.21), 0.8)
+	var leather := _make_material(Color(0.27, 0.19, 0.12), 0.9)
+	var skin := _make_material(Color(0.82, 0.66, 0.55), 0.95)
+	var hair := _make_material(Color(0.88, 0.89, 0.92), 0.7)
+	var steel := _make_material(Color(0.72, 0.76, 0.82), 0.25, 0.9)
+	var gold := _make_material(Color(0.9, 0.68, 0.25), 0.35, 0.8, Color(1.0, 0.72, 0.25), 1.6)
+	var eyes := _make_material(Color(1.0, 0.78, 0.3), 0.4, 0.0, Color(1.0, 0.72, 0.2), 2.5)
+
+	# Обувь и ноги.
+	for side in [-1.0, 1.0]:
+		_add_part(model, "Boot", Vector3(0.17, 0.22, 0.3), Vector3(0.13 * side, 0.11, -0.02), leather)
+		_add_part(model, "Leg", Vector3(0.16, 0.62, 0.2), Vector3(0.13 * side, 0.52, 0.0), coat)
+	# Плащ: юбка, торс, пояс.
+	_add_part(model, "CoatSkirt", Vector3(0.5, 0.36, 0.32), Vector3(0.0, 0.84, 0.0), coat)
+	_add_part(model, "Torso", Vector3(0.46, 0.55, 0.28), Vector3(0.0, 1.12, 0.0), coat)
+	_add_part(model, "Belt", Vector3(0.5, 0.09, 0.33), Vector3(0.0, 0.9, 0.0), leather)
+	# Руки и перчатки.
+	for side in [-1.0, 1.0]:
+		_add_part(model, "Arm", Vector3(0.15, 0.5, 0.17), Vector3(0.31 * side, 1.13, 0.0), coat)
+		_add_part(model, "Glove", Vector3(0.15, 0.13, 0.17), Vector3(0.31 * side, 0.85, 0.0), leather)
+	# Голова: лицо, волосы с хвостом, кошачьи глаза.
+	_add_part(model, "Head", Vector3(0.24, 0.26, 0.24), Vector3(0.0, 1.52, 0.0), skin)
+	_add_part(model, "Hair", Vector3(0.26, 0.12, 0.26), Vector3(0.0, 1.68, 0.01), hair)
+	_add_part(model, "HairTail", Vector3(0.08, 0.28, 0.08), Vector3(0.0, 1.46, 0.15), hair)
+	_add_part(model, "Eyes", Vector3(0.16, 0.035, 0.02), Vector3(0.0, 1.54, -0.125), eyes)
+	# Медальон волка.
+	_add_part(model, "Medallion", Vector3(0.08, 0.09, 0.02), Vector3(0.0, 1.03, -0.155), gold)
+
+	# Меч: пивот в правой кисти; animate_sword() крутит именно его.
+	var sword := Node3D.new()
+	sword.name = "Sword"
+	sword.position = Vector3(0.31, 0.86, -0.04)
+	sword.rotation.z = -0.45
+	model.add_child(sword)
+	_add_part(sword, "Blade", Vector3(0.055, 1.0, 0.018), Vector3(0.0, 0.52, 0.0), steel)
+	_add_part(sword, "Guard", Vector3(0.22, 0.045, 0.05), Vector3(0.0, 0.0, 0.0), steel)
+	_add_part(sword, "Hilt", Vector3(0.06, 0.16, 0.06), Vector3(0.0, -0.1, 0.0), leather)
+	_add_part(sword, "Pommel", Vector3(0.08, 0.08, 0.08), Vector3(0.0, -0.2, 0.0), gold)
+	_sword = sword
+
+
+## Общая фабрика материала модели: albedo + roughness + металл/эмиссия.
+func _make_material(color: Color, roughness: float, metallic: float = 0.0,
+		emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mat.metallic = metallic
+	if emission_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = emission
+		mat.emission_energy_multiplier = emission_energy
+	return mat
+
+
+## Часть модели: коробка с общим материалом внутри родителя.
+func _add_part(parent: Node3D, part_name: String, size: Vector3, at: Vector3, mat: Material) -> void:
+	var inst := MeshInstance3D.new()
+	inst.name = part_name
+	var box := BoxMesh.new()
+	box.size = size
+	inst.mesh = box
+	inst.material_override = mat
+	inst.position = at
+	parent.add_child(inst)
 
 
 func _build_camera() -> void:
@@ -544,10 +627,13 @@ func heal(amount: float) -> void:
 
 
 func _sword_tween(target_z: float) -> void:
-	# Меч входит в состав GLB-модели (единый объединённый меш), отдельного
-	# анимируемого узла нет. Публичный API (вызывается combat-контроллером через
-	# animate_sword) сохранён, но безопасно вырождается в no-op.
+	# Меч — пивот в правой кисти процедурной модели (или узел внутри GLB).
+	# Предыдущий твин убиваем: фазы атаки идут вплотную, и два твина на одном
+	# свойстве дали бы дрожание.
 	if _sword == null:
 		return
-	var tw := create_tween()
-	tw.tween_property(_sword, "rotation:z", target_z, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	if _sword_tween_ref != null and _sword_tween_ref.is_valid():
+		_sword_tween_ref.kill()
+	_sword_tween_ref = create_tween()
+	_sword_tween_ref.tween_property(_sword, "rotation:z", target_z, 0.12) \
+		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)

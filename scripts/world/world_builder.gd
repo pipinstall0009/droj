@@ -42,6 +42,36 @@ var _detail_noise: NoiseTexture2D
 var _world_root: Node3D
 var _world_node: Node3D
 
+# ------------------------------------------------------------------ процедурная раскладка
+# Посёлок больше не собран из литералов: generate_layout() детерминированно по
+# сиду раскладывает дома, фонари, костры, утварь, деревья, холмы и точки спавна
+# врагов, а build_village()/build_terrain() только инстанциируют готовый план.
+# Один и тот же сид — один и тот же мир; сид 0 — новый мир на каждый запуск.
+
+const CLEARING_RADIUS: float = 5.0     # свободная поляна вокруг спавна игрока
+const ROAD_HALF_WIDTH: float = 1.2     # дорога: полоса 2.4 м
+const HOUSE_COUNT: int = 3
+const HOUSE_RADIUS: float = 3.2        # описанная окружность дома 4.6 x 4.0
+const LAMP_COUNT: int = 6
+const LAMP_LIGHTS: int = 3             # бюджет реальных источников света
+const FIRE_COUNT: int = 4
+const FIRE_LIGHTS: int = 1
+const CRATE_COUNT: int = 4
+const BARREL_CLUSTERS: int = 2
+const HAYSTACK_COUNT: int = 3
+const TREE_COUNT: int = 12
+const HILL_COUNT: int = 4
+const ENEMY_SPAWN_COUNT: int = 8
+const ENEMY_SPAWN_MIN_RADIUS: float = 9.5
+const ENEMY_SPAWN_MAX_RADIUS: float = 15.5
+const ENEMY_SPAWN_SEPARATION: float = 2.6
+const LAYOUT_ATTEMPTS: int = 600
+
+var _rng := RandomNumberGenerator.new()
+var _layout: Dictionary = {}
+## Занятые пятна: { "pos": Vector3, "radius": float } — всё, что уже стоит в мире.
+var _occupied: Array[Dictionary] = []
+
 
 ## Передаём ссылки на корни мира. world_root — сам узел World3D (self сцены),
 ## world_node — контейнер $World, куда складывается геометрия.
@@ -53,6 +83,209 @@ func initialize(world_root: Node3D, world_node: Node3D) -> void:
 ## Мигающие лампы/костры — отдаём массив оркестратору для анимации в _process.
 func get_lamp_lights() -> Array[OmniLight3D]:
 	return _lamp_lights
+
+
+# ------------------------------------------------------------------ процедурная раскладка
+
+## Детерминированная раскладка посёлка. world_seed = 0 — случайный мир.
+func generate_layout(world_seed: int) -> void:
+	_rng.seed = world_seed if world_seed != 0 else randi()
+	_layout = {
+		"houses": [],
+		"lamps": [],
+		"fires": [],
+		"crates": [],
+		"barrel_clusters": [],
+		"haystacks": [],
+		"signposts": [],
+		"trees": [],
+		"hills": [],
+		"enemy_spawns": [],
+	}
+	_occupied.clear()
+
+	# Ориентиры ближе к центру: колодец, камни, телега.
+	_layout["well"] = _find_spot(1.3, 4.8, 7.5)
+	_layout["rock_cluster"] = _find_spot(1.3, 4.8, 10.0)
+	_layout["cart"] = { "pos": _find_spot(1.7, 6.0, 10.0), "yaw": _rng.randf() * TAU }
+	_place_houses()
+	_place_lamps()
+	_place_fires()
+	_place_crates()
+	_place_barrels()
+	_place_haystacks()
+	_place_signposts()
+	_place_hills()
+	_place_trees()
+	_place_enemy_spawns()
+	_layout["fence_side"] = _rng.randi_range(0, 3)
+
+
+## Точки спавна врагов из раскладки (копия — вызывающий не мутирует план).
+func get_enemy_spawn_points() -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	for point: Vector3 in _layout["enemy_spawns"]:
+		result.append(point)
+	return result
+
+
+## Свободно ли место: не на поляне спавна, не на дорогах, не пересекается с
+## уже стоящими объектами. ignore_road — для фонарей/указателей, которым
+## положено стоять у самой обочины.
+func _is_free(pos: Vector3, radius: float, margin: float = 0.6, ignore_road: bool = false) -> bool:
+	var flat := Vector2(pos.x, pos.z)
+	if flat.length() < CLEARING_RADIUS + radius:
+		return false
+	if not ignore_road:
+		var road_gap: float = ROAD_HALF_WIDTH + radius + margin
+		if absf(pos.x) < road_gap or absf(pos.z) < road_gap:
+			return false
+	for entry: Dictionary in _occupied:
+		var other: Vector3 = entry["pos"]
+		if flat.distance_to(Vector2(other.x, other.z)) < radius + float(entry["radius"]) + margin:
+			return false
+	return true
+
+
+## Подбор свободного места на кольце [min_radius, max_radius]: rejection
+## sampling по сиду с детерминированным fallback, чтобы мир всегда собирался.
+func _find_spot(radius: float, min_radius: float, max_radius: float,
+		margin: float = 0.8, ignore_road: bool = false) -> Vector3:
+	for attempt in LAYOUT_ATTEMPTS:
+		var angle: float = _rng.randf() * TAU
+		var dist: float = _rng.randf_range(min_radius, max_radius)
+		var pos := Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+		if _is_free(pos, radius, margin, ignore_road):
+			_occupied.append({ "pos": pos, "radius": radius })
+			return pos
+	# Fallback: обход кольца min_radius без запаса, затем — фиксированная точка.
+	for i in 16:
+		var angle2: float = TAU * float(i) / 16.0
+		var pos2 := Vector3(cos(angle2) * min_radius, 0.0, sin(angle2) * min_radius)
+		if _is_free(pos2, radius, 0.0, ignore_road):
+			_occupied.append({ "pos": pos2, "radius": radius })
+			return pos2
+	_occupied.append({ "pos": Vector3(min_radius, 0.0, 0.0), "radius": radius })
+	return Vector3(min_radius, 0.0, 0.0)
+
+
+## Точка у обочины: пробуем ровно там, где задумано, иначе — свободное место.
+func _find_roadside(along: float, side_offset: float, on_z_road: bool,
+		radius: float, margin: float) -> Vector3:
+	var pos: Vector3 = Vector3(along, 0.0, side_offset) if on_z_road else Vector3(side_offset, 0.0, along)
+	if _is_free(pos, radius, margin, true):
+		_occupied.append({ "pos": pos, "radius": radius })
+		return pos
+	return _find_spot(radius, 4.0, 12.0, margin)
+
+
+func _place_houses() -> void:
+	var houses: Array = _layout["houses"]
+	for i in HOUSE_COUNT:
+		var pos: Vector3 = _find_spot(HOUSE_RADIUS, 7.0, 13.5, 1.6)
+		var yaw: float = float(_rng.randi_range(0, 3)) * PI * 0.5
+		houses.append({ "pos": pos, "yaw": yaw })
+
+
+func _place_lamps() -> void:
+	var lamps: Array = _layout["lamps"]
+	for i in LAMP_COUNT:
+		var on_z_road: bool = i % 2 == 0
+		var along: float = _rng.randf_range(4.0, 12.5) * (1.0 if _rng.randf() < 0.5 else -1.0)
+		var side: float = 2.8 if _rng.randf() < 0.5 else -2.8
+		var pos: Vector3 = _find_roadside(along, side, on_z_road, 0.5, 0.8)
+		lamps.append({ "pos": pos, "light": i < LAMP_LIGHTS })
+
+
+func _place_fires() -> void:
+	var fires: Array = _layout["fires"]
+	for i in FIRE_COUNT:
+		var pos: Vector3 = _find_spot(0.95, 5.5, 12.0, 1.0)
+		fires.append({ "pos": pos, "light": i < FIRE_LIGHTS })
+
+
+func _place_crates() -> void:
+	var crates: Array = _layout["crates"]
+	for i in CRATE_COUNT:
+		crates.append(_find_spot(0.8, 4.8, 11.0, 0.6))
+
+
+func _place_barrels() -> void:
+	var clusters: Array = _layout["barrel_clusters"]
+	for i in BARREL_CLUSTERS:
+		clusters.append(_find_spot(1.2, 6.0, 11.0, 0.8))
+
+
+func _place_haystacks() -> void:
+	var haystacks: Array = _layout["haystacks"]
+	for i in HAYSTACK_COUNT:
+		var pos: Vector3 = _find_spot(1.3, 10.0, 15.0, 1.0)
+		haystacks.append({
+			"pos": pos,
+			"radius": _rng.randf_range(1.1, 1.4),
+			"height": _rng.randf_range(1.5, 2.0),
+		})
+
+
+func _place_signposts() -> void:
+	var signposts: Array = _layout["signposts"]
+	for i in 2:
+		var on_z_road: bool = i == 0
+		var along: float = _rng.randf_range(3.5, 8.0) * (1.0 if _rng.randf() < 0.5 else -1.0)
+		var side: float = 3.4 if _rng.randf() < 0.5 else -3.4
+		var pos: Vector3 = _find_roadside(along, side, on_z_road, 0.4, 0.6)
+		signposts.append({ "pos": pos, "yaw": _rng.randf() * TAU })
+
+
+func _place_hills() -> void:
+	var hills: Array = _layout["hills"]
+	for i in HILL_COUNT:
+		var radius: float = _rng.randf_range(5.5, 8.0)
+		var pos: Vector3 = _find_spot(radius, 18.0, 24.0, 1.0)
+		pos.y = _rng.randf_range(-0.6, -0.4)  # как у ручных холмов: чуть утоплены
+		hills.append({
+			"pos": pos,
+			"radius": radius,
+			"height": _rng.randf_range(1.2, 1.7),
+			"color": Color(
+				_rng.randf_range(0.11, 0.14),
+				_rng.randf_range(0.12, 0.15),
+				_rng.randf_range(0.09, 0.12)
+			),
+		})
+
+
+func _place_trees() -> void:
+	var trees: Array = _layout["trees"]
+	for i in TREE_COUNT:
+		trees.append(_find_spot(1.0, 10.5, 16.5, 1.0))
+
+
+## Враги спавнятся веером: каждому — свой сектор кольца, чтобы не сбивались
+## в кучу и не появлялись вплотную к игроку.
+func _place_enemy_spawns() -> void:
+	var spawns: Array = _layout["enemy_spawns"]
+	for i in ENEMY_SPAWN_COUNT:
+		var sector_start: float = TAU * float(i) / float(ENEMY_SPAWN_COUNT)
+		var sector_span: float = TAU / float(ENEMY_SPAWN_COUNT)
+		var placed: bool = false
+		for attempt in LAYOUT_ATTEMPTS:
+			var angle: float = sector_start + _rng.randf() * sector_span
+			var dist: float = _rng.randf_range(ENEMY_SPAWN_MIN_RADIUS, ENEMY_SPAWN_MAX_RADIUS)
+			var pos := Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+			if _is_free(pos, 0.5, 0.8) and _far_from_other_spawns(spawns, pos):
+				spawns.append(pos)
+				placed = true
+				break
+		if not placed:
+			spawns.append(Vector3(cos(sector_start) * 13.0, 0.0, sin(sector_start) * 13.0))
+
+
+func _far_from_other_spawns(spawns: Array, pos: Vector3) -> bool:
+	for other: Vector3 in spawns:
+		if Vector2(other.x - pos.x, other.z - pos.z).length() < ENEMY_SPAWN_SEPARATION:
+			return false
+	return true
 
 
 ## Фабрика материалов с кэшем: одинаковый (albedo, roughness, metallic, emission)
@@ -288,63 +521,47 @@ func build_ground() -> void:
 
 
 func build_village() -> void:
-	# --- Избы (корпус + двускатная крыша) с коллизиями.
-	_build_house(Vector3(-7.0, 0.0, -5.0), 0.0)
-	_build_house(Vector3(8.0, 0.0, -9.0), PI * 0.25)
-	# Добавляем третью избу для разнообразия
-	_build_house(Vector3(-3.0, 0.0, 10.0), PI * 0.75)
+	if _layout.is_empty():
+		generate_layout(0)
+	# Всё размещение уже решено в раскладке — здесь только инстанциирование.
+	for house: Dictionary in _layout["houses"]:
+		_build_house(house["pos"], house["yaw"])
 
-	# --- Фонарные столбы (ртутный свет, мигание) вдоль дорог.
-	# "light": true — реальный OmniLight3D только у трёх столбов, по одному на
-	# каждый подход к деревне (запад / центр / восток). Остальные — emissive-суррогат:
-	# шар остаётся ярким и его подхватывает Glow, но он не занимает свет в
-	# кластеризации Forward+ и не платит за фрагментный шейдер на всей геометрии.
-	for cfg in [
-		{ "pos": Vector3(-9, 0, -3), "light": true },
-		{ "pos": Vector3(0, 0, 5), "light": true },
-		{ "pos": Vector3(9, 0, 3), "light": true },
-		{ "pos": Vector3(5, 0, -9), "light": false },
-		{ "pos": Vector3(-5, 0, -11), "light": false },
-		{ "pos": Vector3(12, 0, 0), "light": false },
-	]:
-		_build_lamp(cfg.pos, cfg.light)
+	# --- Фонарные столбы вдоль обочин. Реальный OmniLight3D — только у трёх
+	# столбов (фиксированный бюджет света), остальные — emissive-суррогат:
+	# шар остаётся ярким и его подхватывает Glow, но свет в кластеризации
+	# Forward+ не тратится.
+	for lamp: Dictionary in _layout["lamps"]:
+		_build_lamp(lamp["pos"], lamp["light"])
 
-	# --- Костры в бочках — тёплые пятна света среди холода.
-	# Реальный огонь горит у одной бочки — той, что попадает в первый обзор
-	# игрока от точки спавна (он смотрит в -Z). У остальных остаются тлеющие
-	# угли с эмиссией: зарево видно, свет в кластеризации не тратится.
-	for cfg in [
-		{ "pos": Vector3(-11, 0, 4), "light": false },
-		{ "pos": Vector3(11, 0, -4), "light": false },
-		{ "pos": Vector3(0, 0, 11), "light": false },
-		{ "pos": Vector3(-6, 0, -9), "light": true },
-	]:
-		_build_fire_barrel(cfg.pos, cfg.light)
+	# --- Костры в бочках — тёплые пятна света среди холода. Реальный огонь
+	# зажигаем у одного костра (бюджет света), у остальных — тлеющие угли.
+	for fire: Dictionary in _layout["fires"]:
+		_build_fire_barrel(fire["pos"], fire["light"])
 
 	# Деревья и забор собираются через MultiMesh в build_terrain().
 
-	# --- Ящики и бочки у изб.
-	for pos in [Vector3(-5, 0, -3), Vector3(9.5, 0, -7.5), Vector3(6.5, 0, -10.5), Vector3(-2, 0, 12)]:
-		_build_crate(pos)
+	# --- Ящики у изб.
+	for crate: Vector3 in _layout["crates"]:
+		_build_crate(crate)
 	
 	# --- Дополнительные детали: камни, брёвна, мусор
-	_build_rock_cluster(Vector3(3, 0, -8))
+	_build_rock_cluster(_layout["rock_cluster"])
 	_build_log_pile(Vector3(-10, 0, 0))
 	_build_debris(Vector3(4, 0, 7))
 
-	# --- Утварь деревни: колодец-ориентир, указатели на развилках, бочки, стога
-	# и телега. Позиции выбраны с запасом не меньше ~2.5 м от изб, столбов и костров —
-	# чтобы ничего не пересекалось и не появилось случайных «вросших» друг в друга
-	# предметов. Крупные предметы получают коллизию, мелкая утварь — нет.
-	_build_well(Vector3(2.0, 0.0, 8.0))
-	_build_signpost(Vector3(-4.0, 0.0, 3.0), PI * 0.25)
-	_build_signpost(Vector3(4.0, 0.0, -3.0), -PI * 0.75)
-	_build_barrel_cluster(Vector3(-3.0, 0.0, -8.0))
-	_build_barrel_cluster(Vector3(15.0, 0.0, -4.0))
-	_build_haystack(Vector3(-14.0, 0.0, -8.0), 1.3, 1.8)
-	_build_haystack(Vector3(15.0, 0.0, 7.0), 1.1, 1.5)
-	_build_haystack(Vector3(7.0, 0.0, 15.0), 1.4, 2.0)
-	_build_cart(Vector3(5.5, 0.0, 8.5), PI * 0.5)
+	# --- Утварь деревни: колодец-ориентир, указатели у дорог, бочки, стога и
+	# телега. Позиции пришли из generate_layout(): без пересечений с избами,
+	# дорогами и столбами. Крупные предметы получают коллизию, мелочь — нет.
+	_build_well(_layout["well"])
+	for sign: Dictionary in _layout["signposts"]:
+		_build_signpost(sign["pos"], sign["yaw"])
+	for cluster: Vector3 in _layout["barrel_clusters"]:
+		_build_barrel_cluster(cluster)
+	for hay: Dictionary in _layout["haystacks"]:
+		_build_haystack(hay["pos"], hay["radius"], hay["height"])
+	var cart: Dictionary = _layout["cart"]
+	_build_cart(cart["pos"], cart["yaw"])
 
 
 func _build_house(pos: Vector3, yaw: float) -> void:
@@ -926,16 +1143,12 @@ func _make_wind_material(base_color: Color) -> ShaderMaterial:
 
 func build_terrain() -> void:
 	# Холмы — перепады высот (крупные объекты, остаются отдельными мешами).
-	for cfg in [
-		{ "pos": Vector3(-18, -0.6, -17), "r": 7.0, "h": 1.6, "col": Color(0.12, 0.14, 0.1) },
-		{ "pos": Vector3(19, -0.5, 15), "r": 8.0, "h": 1.4, "col": Color(0.11, 0.13, 0.09) },
-		{ "pos": Vector3(21, -0.4, -14), "r": 6.0, "h": 1.2, "col": Color(0.13, 0.12, 0.1) },
-		{ "pos": Vector3(-21, -0.5, 12), "r": 7.0, "h": 1.5, "col": Color(0.12, 0.13, 0.11) },
-	]:
-		_build_hill(cfg.pos, cfg.r, cfg.h, cfg.col)
+	for hill: Dictionary in _layout["hills"]:
+		_build_hill(hill["pos"], hill["radius"], hill["height"], hill["color"])
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
+	# Сид продолжает последовательность раскладки: у каждого мира свои камни/трава.
+	rng.seed = _rng.randi()
 
 	# --- Камни: 1 MultiMesh вместо 16 MeshInstance3D.
 	var rock_mesh := SphereMesh.new()
@@ -950,6 +1163,9 @@ func build_terrain() -> void:
 		var ang := rng.randf_range(0.0, TAU)
 		var rad := rng.randf_range(4.0, 20.0)
 		var p := Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
+		# Камни не ставим на поляну спавна, дороги и места построек.
+		if not _is_free(p, 1.0, 0.2):
+			continue
 		var r := rng.randf_range(0.35, 1.1)
 		var b := Basis.IDENTITY.rotated(Vector3.UP, rng.randf_range(-PI, PI))
 		b = b.scaled(Vector3(r, r * 0.7, r))
@@ -1021,13 +1237,7 @@ func build_terrain() -> void:
 	crown_mesh.rings = 4
 	var leaf_mat := _make_wind_material(Color(0.1, 0.19, 0.12))
 	crown_mesh.material = leaf_mat
-	var tree_spots := [
-		Vector3(-14, 0, -13), Vector3(-16, 0, 6), Vector3(-12, 0, 12),
-		Vector3(13, 0, 13), Vector3(16, 0, -11), Vector3(14, 0, 2),
-		Vector3(6, 0, -15), Vector3(-6, 0, 14), Vector3(-13, 0, -2),
-		Vector3(11, 0, 9), Vector3(-3, 0, -15), Vector3(17, 0, 5),
-	]
-	for t in tree_spots:
+	for t: Vector3 in _layout["trees"]:
 		var s := rng.randf_range(0.8, 1.5)
 		_tree_trunks.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3(t.x, 1.1 * s, t.z)))
 		_tree_crowns.append(Transform3D(Basis.IDENTITY.scaled(Vector3(s, s * 0.85, s)), Vector3(t.x, 3.0 * s, t.z)))
@@ -1050,11 +1260,23 @@ func build_terrain() -> void:
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.24, 0.17, 0.1)
 	wood.roughness = 1.0
+	var fence_side: int = int(_layout.get("fence_side", 0))
 	for i in range(-12, 13, 3):
 		if i == 0:
 			continue
 		for y in [0.5, 1.0, 1.5]:
-			_fence_rails.append(Transform3D(Basis.IDENTITY, Vector3(float(i), y, 12.0)))
+			var rail_basis: Basis = Basis.IDENTITY
+			var rail_pos: Vector3 = Vector3(float(i), y, 12.0)
+			match fence_side:
+				1:
+					rail_pos = Vector3(float(i), y, -12.0)
+				2:
+					rail_basis = Basis.IDENTITY.rotated(Vector3.UP, PI * 0.5)
+					rail_pos = Vector3(12.0, y, float(i))
+				3:
+					rail_basis = Basis.IDENTITY.rotated(Vector3.UP, PI * 0.5)
+					rail_pos = Vector3(-12.0, y, float(i))
+			_fence_rails.append(Transform3D(rail_basis, rail_pos))
 	_commit_multimesh(rail_mesh, _fence_rails, 35.0, 5.0)
 
 

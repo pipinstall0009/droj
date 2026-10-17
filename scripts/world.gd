@@ -36,6 +36,10 @@ var _explosion_mesh_gray: BoxMesh
 var _explosion_mesh_hot: BoxMesh
 var _explosion_process_material: ParticleProcessMaterial
 
+## Сид процедурной раскладки: 0 — новый мир на каждый запуск, иначе —
+## детерминированный посёлок (тесты фиксируют сид для стабильности).
+@export var world_seed: int = 0
+
 # Debug mode — отключить перед релизом.
 @export var debug_mode: bool = true
 var is_world_ready: bool = false
@@ -53,6 +57,8 @@ func _ready() -> void:
 	# Передача зависимостей подсистемам: мир строит WorldBuilder, актёров — ActorSpawner.
 	world_builder.initialize(self, world_node)
 	actor_spawner.initialize(actors_node, TOTAL_ENEMIES)
+	# Процедурная локация: детерминированный план по сиду (0 — случайный мир).
+	world_builder.generate_layout(_resolve_world_seed())
 
 	RenderingServer.set_default_clear_color(Color(0.015, 0.02, 0.045))
 	_setup_environment()
@@ -100,6 +106,14 @@ func _ready() -> void:
 	# Debug overlay — FPS/DC/Primitives в реальном времени.
 	if debug_mode and OS.is_debug_build():
 		_spawn_perf_overlay()
+
+
+## Сид мира: --world-seed=N в аргументах после "--", иначе @export world_seed.
+func _resolve_world_seed() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--world-seed="):
+			return maxi(int(arg.trim_prefix("--world-seed=")), 0)
+	return world_seed
 
 
 func debug_state() -> void:
@@ -184,7 +198,8 @@ func _spawn_player() -> void:
 
 
 func _spawn_enemies() -> void:
-	enemies = actor_spawner.spawn_enemies()
+	# Точки спавна — из процедурной раскладки мира (свободные пятна на кольце).
+	enemies = actor_spawner.spawn_enemies(world_builder.get_enemy_spawn_points())
 	# Босс-бар реактивно управляется шиной (EventBus.enemy_damaged).
 	# Смерть врага — через шину, а не прямые коннекты.
 	if is_instance_valid(EventBus):
