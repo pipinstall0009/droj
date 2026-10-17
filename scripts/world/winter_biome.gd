@@ -16,8 +16,17 @@ const Snowfall := preload("res://scripts/world/snowfall.gd")
 const FireFlicker := preload("res://scripts/world/fire_flicker.gd")
 const BiomeMap := preload("res://scripts/world/biome_map.gd")
 const ZoneLandmarks := preload("res://scripts/world/zone_landmarks.gd")
+const WorldBuilder := preload("res://scripts/world/world_builder.gd")
+const ZoneSpawner := preload("res://scripts/world/zone_spawner.gd")
+const ActorSpawner := preload("res://scripts/spawning/actor_spawner.gd")
+const UIDirectorScript := preload("res://scripts/ui_director.gd")
+const MeshMerger := preload("res://scripts/world/props/mesh_merger.gd")
 
 const WORLD_SIZE: float = 500.0
+## Игровая кромка единого мира: 180×180 по плану (вместо старых 95×95 у деревни).
+const PLAY_HALF: float = 90.0
+## 12 целей утверждены: деревня 2, лес 1, руины 3, болото 2, поля 2, ущелье 2.
+const TOTAL_TARGETS: int = 12
 ## ОДИН параметр дальности: плотность тумана (WinterEnvironment) + LOD-дистанции
 ## чанков. При просадках FPS режем его, а не разрешение.
 const VIEW_DISTANCE: float = 168.0
@@ -31,6 +40,15 @@ var _terrain: Node3D = null
 var _biome: BiomeMap = null
 ## Ориентиры зон (по одному на зону, координаты из плана).
 var _landmarks: ZoneLandmarks = null
+## Деревня S0: раскладка WorldBuilder внутри зимнего мира.
+var _village: Node3D = null
+var _village_builder: WorldBuilder = null
+## Цели-враги и их корень.
+var _spawner: ZoneSpawner = null
+var _actor_spawner: ActorSpawner = null
+var _actors: Node3D = null
+var _enemies: Array[Enemy] = []
+var _ui: UIDirector = null
 var _player: AdvancedPlayerController = null
 var _streamer: Node3D = null
 var _snow: GPUParticles3D = null
@@ -64,6 +82,9 @@ func _ready() -> void:
 	_landmarks.name = "ZoneLandmarks"
 	add_child(_landmarks)
 	_landmarks.build(_seed, _terrain)
+	# Деревня S0 — ручная раскладка WorldBuilder на ровной площадке радиуса 26:
+	# свой Environment деревни больше не создаётся, работает WinterEnvironment.
+	_build_village()
 	_build_bounds()
 
 	# Пресет качества из настроек: дальность/туман/SSAO/снег/тени массовки.
@@ -110,6 +131,8 @@ func _ready() -> void:
 	_snow.amount = int(profile.get("snow", 900))
 	_snow.attach_to(_player)
 
+	_build_ui()
+	_spawn_enemies()
 	_build_hint_ui()
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
 
@@ -122,20 +145,89 @@ func _resolve_seed() -> int:
 	return world_seed
 
 
-## Невидимые стены по периметру: за кромку мира не убежать.
+## Невидимые стены по границе игровой зоны (180×180): за кромку не убежать.
+## Территория за периметром остаётся дальней декорацией, но не играбельной.
 func _build_bounds() -> void:
-	var half: float = WORLD_SIZE * 0.5
+	var half: float = PLAY_HALF
 	for axis in 2:
 		for sign_side in [-1.0, 1.0]:
 			var wall := StaticBody3D.new()
+			wall.name = "Bound_%d_%d" % [axis, int(sign_side)]
 			var col := CollisionShape3D.new()
+			col.name = "Shape"
 			var box := BoxShape3D.new()
-			box.size = Vector3(2.0, 4.0, WORLD_SIZE) if axis == 0 else Vector3(WORLD_SIZE, 4.0, 2.0)
+			# Стена длиной 2×PLAY_HALF + запас, чтобы углы не просачивались.
+			var span: float = PLAY_HALF * 2.0 + 8.0
+			box.size = Vector3(2.0, 4.0, span) if axis == 0 else Vector3(span, 4.0, 2.0)
 			col.shape = box
 			col.position = Vector3(sign_side * (half - 1.0), 2.0, 0.0) if axis == 0 \
 				else Vector3(0.0, 2.0, sign_side * (half - 1.0))
 			wall.add_child(col)
 			add_child(wall)
+
+
+## Деревня S0 внутри единого мира: ручная раскладка на ровной площадке.
+## Своего Environment у неё больше нет — работает WinterEnvironment.
+func _build_village() -> void:
+	_village = Node3D.new()
+	_village.name = "Village_S0"
+	add_child(_village)
+	_village_builder = WorldBuilder.new()
+	_village_builder.name = "VillageBuilder"
+	add_child(_village_builder)
+	_village_builder.initialize(self, _village)
+	_village_builder.generate_layout(_seed)
+	_village_builder.build_village()
+	# 2b-lite для деревни: WorldBuilder собирает дома/фонари из десятков частей
+	# прямо под корнем. Склеиваем ВСЁ дерево деревни по материалу и снимаем тени
+	# с декоративных мешей: коллизии остаются в своих телах, DC падает в разы.
+	MeshMerger.merge_children(_village)
+	for mi in _village.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## HUD единого мира: HP-бар, миникарта зон, подсказки — самострой UIDirector.
+func _build_ui() -> void:
+	_ui = UIDirectorScript.new()
+	_ui.name = "UI"
+	add_child(_ui)
+
+
+## 12 целей-врагов по зонам. Цель уровня — все 12 убиты.
+func _spawn_enemies() -> void:
+	TargetManager.cleared_targets = 0
+	TargetManager.total_targets = TOTAL_TARGETS
+	TargetManager.set("_is_level_completed", false)
+
+	_actors = Node3D.new()
+	_actors.name = "Actors"
+	add_child(_actors)
+
+	_spawner = ZoneSpawner.new()
+	_spawner.name = "ZoneSpawner"
+	add_child(_spawner)
+
+	_actor_spawner = ActorSpawner.new()
+	_actor_spawner.name = "ActorSpawner"
+	add_child(_actor_spawner)
+	_actor_spawner.initialize(_actors, TOTAL_TARGETS)
+
+	var points: Array[Vector3] = _spawner.build_points(_seed, _terrain, _biome)
+	_enemies = _actor_spawner.spawn_enemies(points)
+	EventBus.enemy_died.connect(_on_enemy_died)
+	TargetManager.level_completed.connect(_on_all_targets_cleared)
+	print("[UnifiedWorld] деревня S0 + %d целей в %d зонах" % [
+		_enemies.size(), ZoneSpawner.PLAN.size()])
+
+
+## Все 12 целей зачищены — экран победы показывает UIDirector по сигналу шины.
+func _on_all_targets_cleared() -> void:
+	GameStateManager.change_state(GameStateManager.GameState.GAME_OVER)
+
+
+func _on_enemy_died(enemy: Enemy) -> void:
+	TargetManager.register_target_destruction(enemy)
+	_enemies.erase(enemy)
 
 
 func _build_hint_ui() -> void:

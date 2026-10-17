@@ -65,8 +65,11 @@ const BORDER_WARP: float = 6.0
 ## добавить ключи в профиль, остальное не меняется.
 const BASE_PROFILES := {
 	Zone.VILLAGE: {
-		"trees": 12, "rocks": 4, "houses": 2, "campfires": 1,
-		"lanterns": 2, "crates": 1, "light_chance": 1.0,
+		# Дома в S0 строит WorldBuilder (ручная раскладка), поэтому чанковый
+		# стример их не дублирует. Свет деревни — четыре фонаря/костра раскладки,
+		# поэтому light_chance 0: иначе на 4 чанка деревни пришлось бы 4 лишних омни.
+		"trees": 12, "rocks": 4, "houses": 0, "campfires": 1,
+		"lanterns": 2, "crates": 1, "light_chance": 0.0,
 	},
 	Zone.FOREST: {
 		"trees": 26, "rocks": 5, "houses": 0, "campfires": 0,
@@ -103,6 +106,9 @@ const BASE_PROFILES := {
 var world_seed: int = 0
 var _noise_x := FastNoiseLite.new()
 var _noise_z := FastNoiseLite.new()
+## Кэш профилей по зоне: углы — смесь двух соседей, а сам микс словарей
+## на каждом сэмпле стоит дорого (замер: 10 000 вызовов без кэша — 1.3 с).
+var _zone_profiles: Dictionary = {}
 
 
 ## Настроить карту под сид мира. Вызывается ОДИН раз до любых запросов.
@@ -116,6 +122,7 @@ func setup(seed_value: int) -> void:
 	_noise_z.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise_z.frequency = 0.035
 	_noise_z.fractal_octaves = 2
+	_zone_profiles.clear()
 
 
 ## Геометрическая зона без шума (чистая сетка плана). Нужна для якорных
@@ -265,18 +272,26 @@ func _neighbor_zone(x: float, z: float, zone: int) -> int:
 	return neighbor
 
 
-## Профиль зоны; переходные углы — среднее двух соседей (по плану S6–S8).
+## Профиль зоны; переходные углы — среднее двух соседей (по плану S6–S8),
+## пересчитываются один раз на setup и кэшируются.
 func _zone_profile(zone: int) -> Dictionary:
+	if _zone_profiles.has(zone):
+		return _zone_profiles[zone]
+	var profile: Dictionary
 	if BASE_PROFILES.has(zone):
-		return BASE_PROFILES[zone]
-	match zone:
-		Zone.CORNER_NE:
-			return _corner_profile(BASE_PROFILES[Zone.FOREST], BASE_PROFILES[Zone.RUINS])
-		Zone.CORNER_SE:
-			return _corner_profile(BASE_PROFILES[Zone.RUINS], BASE_PROFILES[Zone.SWAMP])
-		Zone.CORNER_SW:
-			return _corner_profile(BASE_PROFILES[Zone.SWAMP], BASE_PROFILES[Zone.FIELDS])
-	return BASE_PROFILES[Zone.PERIMETER]
+		profile = BASE_PROFILES[zone]
+	else:
+		match zone:
+			Zone.CORNER_NE:
+				profile = _corner_profile(BASE_PROFILES[Zone.FOREST], BASE_PROFILES[Zone.RUINS])
+			Zone.CORNER_SE:
+				profile = _corner_profile(BASE_PROFILES[Zone.RUINS], BASE_PROFILES[Zone.SWAMP])
+			Zone.CORNER_SW:
+				profile = _corner_profile(BASE_PROFILES[Zone.SWAMP], BASE_PROFILES[Zone.FIELDS])
+			_:
+				profile = BASE_PROFILES[Zone.PERIMETER]
+	_zone_profiles[zone] = profile
+	return profile
 
 
 ## Угол — смесь двух соседей БЕЗ источников света (план: S6–S8 без света

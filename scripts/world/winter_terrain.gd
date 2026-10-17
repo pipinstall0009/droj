@@ -16,7 +16,7 @@ const WORLD_SIZE: float = 500.0
 const RESOLUTION: int = 128            # 128×128 вершин (~4 м сетка)
 const HEIGHT_SCALE: float = 9.0        # амплитуда рельефа, ±м
 const NOISE_FREQ: float = 0.006        # длина волны ~166 м
-const FLAT_INNER: float = 10.0         # радиус ровной поляны спавна
+const FLAT_INNER: float = 26.0         # радиус ровной площадки: деревня S0 (±30)
 const FLAT_OUTER: float = 45.0         # с этого радиуса рельеф полный
 
 const SNOW_SHADER_CODE := """

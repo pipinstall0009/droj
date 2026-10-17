@@ -167,11 +167,13 @@ func _test_profiles() -> void:
 	map.setup(SEED)
 
 	var village: Dictionary = map.profile_at(0.0, 0.0)
-	if int(village["houses"]) < 1:
-		_fail("в деревне нет домов в профиле")
+	# Дома S0 строит WorldBuilder (ручная раскладка), а не чанковый стример;
+	# свет деревни — 4 фонаря/костра раскладки, поэтому профиль без света.
+	if int(village["houses"]) != 0:
+		_fail("в профиле деревни дома (их строит WorldBuilder): %d" % int(village["houses"]))
 		_failures += 1
-	if float(village["light_chance"]) < 0.9:
-		_fail("в деревне мало света: %.2f" % float(village["light_chance"]))
+	if float(village["light_chance"]) > 0.0:
+		_fail("в профиле деревни свет (там 4 фонаря раскладки): %.2f" % float(village["light_chance"]))
 		_failures += 1
 
 	var forest: Dictionary = map.profile_at(0.0, -45.0)
@@ -290,13 +292,15 @@ func _test_streamer_integration() -> void:
 	streamer.setup(terrain, player, SEED)
 	streamer.tick_now()
 
-	# Чанк (4,4) — центр (2, 2): деревня, дома обязаны быть.
+	# Чанк (4,4) — центр (2, 2): деревня, дома строит WorldBuilder, а стример
+	# из профиля даёт фонари (ключ lanterns) — он и служит доказательством
+	# того, что профиль биома применён.
 	var village_chunk: Node3D = streamer.get_chunk(Vector2i(4, 4))
 	if village_chunk == null:
 		_fail("нет центрального чанка (4,4)")
 		_failures += 1
-	elif _count_houses(village_chunk) < 1:
-		_fail("в деревне нет домов — стример не применил профиль биома")
+	elif _count_named(village_chunk, "Prop_3_") < 1:
+		_fail("в деревне нет фонарей — стример не применил профиль биома")
 		_failures += 1
 
 	# Чанк (4,3) — центр (2, -54): лес, домов быть НЕ должно.
@@ -317,10 +321,18 @@ func _test_streamer_integration() -> void:
 		_fail("на периметре есть тёплый свет")
 		_failures += 1
 
-	print("[biome-test] стример: домов в деревне %d, в лесу %d, свет на периметре %d" % [
-		_count_houses(village_chunk) if village_chunk != null else -1,
+	print("[biome-test] стример: фонарей в деревне %d, домов в лесу %d, свет на периметре %d" % [
+		_count_named(village_chunk, "Prop_3_") if village_chunk != null else -1,
 		_count_houses(forest_chunk) if forest_chunk != null else -1,
 		_count_lights(far_chunk) if far_chunk != null else -1])
+
+
+func _count_named(chunk: Node, prefix: String) -> int:
+	var count: int = 0
+	for child in chunk.get_children():
+		if str(child.name).begins_with(prefix):
+			count += 1
+	return count
 
 
 func _count_houses(chunk: Node) -> int:

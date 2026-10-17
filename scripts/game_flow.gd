@@ -11,7 +11,9 @@ extends Node
 ##     затёрло бы последнюю хорошую точку).
 ## ============================================================================
 
-const WORLD_SCENE: String = "res://scenes/world.tscn"
+## Единый мир: деревня S0 + зоны S1–S5 в одной сцене (зимний биом).
+## Старая scenes/world.tscn осталась как legacy-сцена для автотестов.
+const WORLD_SCENE: String = "res://scenes/winter_biome.tscn"
 const MAIN_MENU_SCENE: String = "res://scenes/ui/main_menu.tscn"
 
 ## Слот автосейва: слот 0. Ручные сохранения в него тоже возможны.
