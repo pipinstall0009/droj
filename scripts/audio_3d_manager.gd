@@ -20,8 +20,7 @@ var _hit_sounds: Array[AudioStream] = []
 var _enemy_death_sounds: Array[AudioStream] = []
 var _ambient_streams: Array[AudioStream] = []
 
-# --- Кэши Player3D для шагов и окружения.
-var _step_players: Dictionary = {}  # player_id -> AudioStreamPlayer3D
+# --- Плееры окружения и музыки.
 var _ambient_player: AudioStreamPlayer3D
 var _music_player: AudioStreamPlayer
 

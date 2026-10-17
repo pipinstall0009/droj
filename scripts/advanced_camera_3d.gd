@@ -17,8 +17,8 @@ extends Camera3D
 @export_group("Dynamic Offsets")
 @export var velocity_lead_factor: float = 1.4                 # забегание по ходу бега
 
+const SHAKE_DECAY: float = 7.5
 var _shake_intensity: float = 0.0
-var _shake_decay: float = 7.5
 
 
 func _ready() -> void:
@@ -55,7 +55,7 @@ func apply_impulse_shake(intensity: float) -> void:
 
 func _process_shake_buffer(delta: float) -> void:
 	if _shake_intensity > 0.0:
-		_shake_intensity = maxf(0.0, _shake_intensity - _shake_decay * delta)
+		_shake_intensity = maxf(0.0, _shake_intensity - SHAKE_DECAY * delta)
 		position += Vector3(
 			randf_range(-_shake_intensity, _shake_intensity),
 			randf_range(-_shake_intensity, _shake_intensity),

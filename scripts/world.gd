@@ -208,7 +208,7 @@ func _on_enemy_died(enemy: Enemy) -> void:
 	
 	if is_instance_valid(camera_ref):
 		camera_ref.apply_impulse_shake(0.5)
-	GameManager.hitstop()
+	GameManager.apply_hitstop()
 	target_manager.register_target_destruction(enemy)
 
 

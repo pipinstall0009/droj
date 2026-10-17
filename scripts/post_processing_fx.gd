@@ -22,12 +22,9 @@ var _fx_shader_material: ShaderMaterial
 const FPS_SAMPLE_WINDOW: float = 0.5      # окно усреднения FPS (мс)
 const FPS_DOWN_THRESHOLD: float = 45.0    # ниже — снижаем качество
 const FPS_UP_THRESHOLD: float = 55.0      # выше — поднимаем качество
-const FPS_HYSTERESIS: float = 3.0         # мёртвая зона ±3 FPS
 
 var _tier: int = 0                         # 0=полное, 1-=DoF/Grain, 2-=CA, 3-=всё
 var _fps_accum: float = 0.0
-var _fps_samples: int = 0
-var _last_fps_check: float = 0.0
 var _target_dof: float = 0.0
 var _target_chroma: float = 0.002
 var _target_grain: float = 0.03

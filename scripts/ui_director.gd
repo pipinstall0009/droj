@@ -54,6 +54,7 @@ var blood_vignette: ColorRect
 var coins_label: Label
 
 var _current_target: Node = null
+var _coins: int = 0
 var _dots: Array[ColorRect] = []
 var _rune_tweens: Array[Tween] = []
 var _toast_tween: Tween
@@ -423,11 +424,11 @@ func _on_player_rhythm(state: String, combo_step: int) -> void:
 	set_rhythm(state, combo_step)
 
 
-func _on_player_coins(_amount: int) -> void:
-	# Обновить счётчик монет.
+func _on_player_coins(amount: int) -> void:
+	# Счётчик живёт в переменной, а не парсится обратно из текста лейбла.
+	_coins += amount
 	if coins_label != null:
-		var current := int(coins_label.text.split(" ")[0].replace("🪙", ""))
-		coins_label.text = "🪙 %d" % (current + _amount)
+		coins_label.text = "🪙 %d" % _coins
 
 
 ## Пауза изолирована здесь: UI на PROCESS_MODE_ALWAYS получает ввод даже при

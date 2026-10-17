@@ -34,7 +34,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	# Проверить подбор лута.
-	if _player_ref == null or not _player_ref.alive:
+	if not is_instance_valid(_player_ref) or not _player_ref.alive:
 		return
 	
 	# Идём по массиву с конца: подбор удаляет элемент, и при обходе
@@ -104,9 +104,9 @@ class LootItem extends Node3D:
 	var _mesh: MeshInstance3D
 	var _bob_timer := 0.0
 	
-	func setup(type: LootType, position: Vector3) -> void:
+	func setup(type: LootType, spawn_position: Vector3) -> void:
 		loot_type = type
-		global_position = position
+		global_position = spawn_position
 		
 		_create_mesh()
 	

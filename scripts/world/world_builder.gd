@@ -588,7 +588,7 @@ func _build_rock_cluster(pos: Vector3) -> void:
 		_world_node.add_child(rock)
 		
 		var mat := _get_or_create_material(
-			&"rock_" + str(i),
+			StringName("rock_%s_%d" % [str(pos), i]),
 			Color(0.28 + rng.randf() * 0.08, 0.27 + rng.randf() * 0.06, 0.25 + rng.randf() * 0.05),
 			0.95
 		)
@@ -640,7 +640,7 @@ func _build_debris(pos: Vector3) -> void:
 		var s := rng.randf_range(0.05, 0.15)
 		box.size = Vector3(s * rng.randf_range(1.0, 3.0), s * 0.3, s * rng.randf_range(1.0, 2.0))
 		box.material = _get_or_create_material(
-			&"debris_" + str(i),
+			StringName("debris_%s_%d" % [str(pos), i]),
 			Color(0.25 + rng.randf() * 0.1, 0.18 + rng.randf() * 0.08, 0.1 + rng.randf() * 0.05),
 			1.0
 		)
@@ -913,10 +913,13 @@ func _build_cart(pos: Vector3, yaw: float) -> void:
 
 # ------------------------------------------------------------------ рельеф и растительность
 
+const WIND_SHADER := preload("res://shaders/wind.gdshader")
+
+
 ## Материал с вершинным шейдером ветра — живые кроны и трава вместо кладбища геометрии.
 func _make_wind_material(base_color: Color) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/wind.gdshader")
+	mat.shader = WIND_SHADER
 	mat.set_shader_parameter("albedo", base_color)
 	return mat
 

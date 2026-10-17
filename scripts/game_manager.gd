@@ -80,11 +80,6 @@ func apply_hitstop(duration: float = 0.07, scale: float = 0.1) -> void:
 	BugTracker.step("HITSTOP Engaged: scale=%.2f for %.0f ms." % [scale, duration * 1000.0])
 
 
-## Совместимость со старыми вызовами в кодовой базе проекта.
-func hitstop() -> void:
-	apply_hitstop()
-
-
 # --- ОБРАБОТЧИКИ СОБЫТИЙ ШИНЫ (EventBus Listeners)
 
 func _on_player_strike_landed(enemy: Node3D, _damage_delivered: float) -> void:

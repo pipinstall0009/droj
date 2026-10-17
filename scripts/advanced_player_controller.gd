@@ -208,7 +208,7 @@ func _physics_process(delta: float) -> void:
 	_update_timers(delta)
 
 	# Интерполируем вращение строго в физическом шаге (60 Гц): коллизии и
-	# хитбоксы атак (_resolve_hits) рассчитываются детерминированно.
+	# хитбоксы атак (PlayerCombatController.resolve_hits) детерминированны.
 	if GameStateManager.is_gameplay_active() and _fsm.get_state() != PlayerStateMachine.State.DEAD:
 		# Mouse-Look: корпус героя следует за взглядом камеры (rig.rotation.y),
 		# который вращает мышь. Камера всегда остаётся за спиной.
@@ -336,11 +336,6 @@ func _update_state(delta: float) -> void:
 			pass
 
 
-## Совместимая обёртка перехода состояния — делегирует в FSM.
-func _set_state(new_state: PlayerStateMachine.State) -> void:
-	_fsm.set_state(new_state)
-
-
 ## Логирование переходов FSM (подключено к _fsm.state_changed в _ready).
 func _on_fsm_state_changed(from_state: PlayerStateMachine.State, to_state: PlayerStateMachine.State) -> void:
 	BugTracker.step("Player FSM: %s -> %s." % [PlayerStateMachine.State.keys()[from_state], PlayerStateMachine.State.keys()[to_state]])
@@ -356,11 +351,6 @@ func _start_attack() -> void:
 	BugTracker.step("Player launched attack. Combo step: %d." % _combat.get_combo_step())
 
 
-## Магнитный доводчик разворота (Strike Magnetism) — делегирует в комбат-контроллер.
-func _execute_strike_magnetism() -> void:
-	_combat.execute_strike_magnetism()
-
-
 func _enter_active_phase() -> void:
 	_combat.enter_active_phase()
 	rhythm_event.emit("attack", _combat.get_combo_step())
@@ -369,11 +359,6 @@ func _enter_active_phase() -> void:
 
 func _enter_recovery_phase() -> void:
 	_combat.enter_recovery_phase()
-
-
-## Физический расчёт урона в конусе перед игроком (Active phase) — делегирует.
-func _resolve_hits() -> void:
-	_combat.resolve_hits()
 
 
 # ------------------------------------------------------------------ рывок (Dash + I-Frames)
@@ -566,12 +551,3 @@ func _sword_tween(target_z: float) -> void:
 		return
 	var tw := create_tween()
 	tw.tween_property(_sword, "rotation:z", target_z, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-
-
-static func _box(size: Vector3, mat: Material) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = mat
-	m.mesh = mesh
-	return m

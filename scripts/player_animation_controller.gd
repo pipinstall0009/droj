@@ -44,21 +44,21 @@ const STATE_STUN   : StringName = &"Stun"
 const STATE_DEAD   : StringName = &"Dead"
 
 # ---------------------------------------------------------------------------
-# Пороги классификации (синхронизированы с PlayerMovementController).
-# SPEED = 5.0, SPRINT_SPEED = 8.0 (см. advanced_player_controller.gd).
+# Пороги классификации анимации (тюнинг). Реальные скорости движения — в
+# player_movement_controller.gd: MOVE_SPEED = 6.5, DASH_SPEED = 14.0.
 # ---------------------------------------------------------------------------
 const WALK_THRESHOLD      : float = 0.5
-const DASH_SPEED_HINT     : float = 10.0   # между SPRINT_SPEED 8.0 и DASH_SPEED 15.0
+const DASH_SPEED_HINT     : float = 10.0   # между MOVE_SPEED 6.5 и DASH_SPEED 14.0
 const JUMP_Y_THRESHOLD    : float = 0.5
 const FALL_Y_THRESHOLD    : float = -1.0
 
 # ---------------------------------------------------------------------------
-# BlendSpace1D: позиции walk/run/sprint по скорости.
-# Синхронизированы с константами движения игрока.
+# BlendSpace1D: позиции walk/run/sprint по скорости (тюнинг блендинга,
+# не привязаны к константам движения).
 # ---------------------------------------------------------------------------
 const BLEND_MIN_SPEED     : float = 0.0    # walk-клип в позиции 0
-const BLEND_RUN_SPEED     : float = 5.0    # = SPEED из CONSPECT
-const BLEND_SPRINT_SPEED  : float = 8.0    # = SPRINT_SPEED из CONSPECT
+const BLEND_RUN_SPEED     : float = 5.0    # позиция бленда run
+const BLEND_SPRINT_SPEED  : float = 8.0    # позиция бленда sprint из CONSPECT
 
 # ---------------------------------------------------------------------------
 # Кроссфейды.

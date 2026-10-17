@@ -241,14 +241,6 @@ func _audit_input_and_buffer() -> void:
 				dump_critical_error("[AI-INPUT-BUG]: Infinite Dash Exploit candidate! dash_cd went negative (%.2f). Clamped to 0." % float(dash_cd), "Input Buffer")
 
 
-# --- КАТЕГОРИЯ 6: UI И UX ------------------------------------------------------
-
-func _audit_ui() -> void:
-	# Заглушка-детектор: пульс-флаг сбрасывается через UI-события (реализация
-	# реагирует на события шины из ui_director.gd; здесь только страховка).
-	pass
-
-
 # --- КАТЕГОРИЯ 7: ЖИЗНЕННЫЙ ЦИКЛ ПРИЛОЖЕНИЯ -----------------------------------
 
 func _audit_lifecycle() -> void:
