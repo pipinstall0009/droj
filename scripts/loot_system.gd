@@ -106,7 +106,9 @@ class LootItem extends Node3D:
 	
 	func setup(type: LootType, spawn_position: Vector3) -> void:
 		loot_type = type
-		global_position = spawn_position
+		# Локальная позиция: узел ещё не в дереве, и global_position здесь
+		# бросал "!is_inside_tree" — лут оставался в точке (0,0,0).
+		position = spawn_position
 		
 		_create_mesh()
 	
