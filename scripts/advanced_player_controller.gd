@@ -16,6 +16,7 @@ const PlayerCombatController := preload("res://scripts/player/player_combat_cont
 const PlayerStateMachine := preload("res://scripts/player/player_state_machine.gd")
 const PlayerMovementController := preload("res://scripts/player/player_movement_controller.gd")
 const PlayerAnimationController := preload("res://scripts/player_animation_controller.gd")
+const HeroModel := preload("res://scripts/player/hero_model.gd")
 
 signal rhythm_event(state: String, combo_step: int)
 signal attacked(enemy: Node)
@@ -196,53 +197,18 @@ func _build_glb_model() -> void:
 ## Процедурная low-poly модель ГГ: ведьмак 90-х — тёмный плащ, белые волосы,
 ## кошачьи глаза, медальон и меч в правой руке. Ноль внешних ассетов.
 ## Ступни на y = 0, лицо смотрит в -Z (forward корпуса и камеры).
+## Процедурная low-poly модель ГГ в духе референса: странник в кожаном плаще
+## с меховой накидкой, капюшоном, поясом с сумками, высокими сапогами и мечом
+## в правой руке. Ступни на y = 0, лицо смотрит в -Z.
+## Части — отдельные MeshInstance3D с именами: будущая анимация ищет их по
+## именам (Grip_L, Hood, Cape и т.д.), поэтому сливать их в один меш нельзя.
 func _build_player_model() -> void:
 	var model := Node3D.new()
 	model.name = "PlayerModel"
 	_mesh_root.add_child(model)
-
-	var coat := _make_material(Color(0.16, 0.17, 0.21), 0.8)
-	var leather := _make_material(Color(0.27, 0.19, 0.12), 0.9)
-	var skin := _make_material(Color(0.82, 0.66, 0.55), 0.95)
-	var hair := _make_material(Color(0.88, 0.89, 0.92), 0.7)
-	var steel := _make_material(Color(0.72, 0.76, 0.82), 0.25, 0.9)
-	var gold := _make_material(Color(0.9, 0.68, 0.25), 0.35, 0.8, Color(1.0, 0.72, 0.25), 1.6)
-	var eyes := _make_material(Color(1.0, 0.78, 0.3), 0.4, 0.0, Color(1.0, 0.72, 0.2), 2.5)
-
-	# Обувь и ноги.
-	for side in [-1.0, 1.0]:
-		_add_part(model, "Boot", Vector3(0.17, 0.22, 0.3), Vector3(0.13 * side, 0.11, -0.02), leather)
-		_add_part(model, "Leg", Vector3(0.16, 0.62, 0.2), Vector3(0.13 * side, 0.52, 0.0), coat)
-	# Плащ: юбка, торс, пояс.
-	_add_part(model, "CoatSkirt", Vector3(0.5, 0.36, 0.32), Vector3(0.0, 0.84, 0.0), coat)
-	_add_part(model, "Torso", Vector3(0.46, 0.55, 0.28), Vector3(0.0, 1.12, 0.0), coat)
-	_add_part(model, "Belt", Vector3(0.5, 0.09, 0.33), Vector3(0.0, 0.9, 0.0), leather)
-	# Руки и перчатки.
-	for side in [-1.0, 1.0]:
-		_add_part(model, "Arm", Vector3(0.15, 0.5, 0.17), Vector3(0.31 * side, 1.13, 0.0), coat)
-		_add_part(model, "Glove", Vector3(0.15, 0.13, 0.17), Vector3(0.31 * side, 0.85, 0.0), leather)
-	# Голова: лицо, волосы с хвостом, кошачьи глаза.
-	_add_part(model, "Head", Vector3(0.24, 0.26, 0.24), Vector3(0.0, 1.52, 0.0), skin)
-	_add_part(model, "Hair", Vector3(0.26, 0.12, 0.26), Vector3(0.0, 1.68, 0.01), hair)
-	_add_part(model, "HairTail", Vector3(0.08, 0.28, 0.08), Vector3(0.0, 1.46, 0.15), hair)
-	_add_part(model, "Eyes", Vector3(0.16, 0.035, 0.02), Vector3(0.0, 1.54, -0.125), eyes)
-	# Медальон волка.
-	_add_part(model, "Medallion", Vector3(0.08, 0.09, 0.02), Vector3(0.0, 1.03, -0.155), gold)
-
-	# Меч: пивот в правой кисти; animate_sword() крутит именно его.
-	var sword := Node3D.new()
-	sword.name = "Sword"
-	sword.position = Vector3(0.31, 0.86, -0.04)
-	sword.rotation.z = -0.45
-	model.add_child(sword)
-	_add_part(sword, "Blade", Vector3(0.055, 1.0, 0.018), Vector3(0.0, 0.52, 0.0), steel)
-	_add_part(sword, "Guard", Vector3(0.22, 0.045, 0.05), Vector3(0.0, 0.0, 0.0), steel)
-	_add_part(sword, "Hilt", Vector3(0.06, 0.16, 0.06), Vector3(0.0, -0.1, 0.0), leather)
-	_add_part(sword, "Pommel", Vector3(0.08, 0.08, 0.08), Vector3(0.0, -0.2, 0.0), gold)
-	_sword = sword
+	_sword = HeroModel.build(model)
 
 
-## Общая фабрика материала модели: albedo + roughness + металл/эмиссия.
 func _make_material(color: Color, roughness: float, metallic: float = 0.0,
 		emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -257,7 +223,10 @@ func _make_material(color: Color, roughness: float, metallic: float = 0.0,
 
 
 ## Часть модели: коробка с общим материалом внутри родителя.
-func _add_part(parent: Node3D, part_name: String, size: Vector3, at: Vector3, mat: Material) -> void:
+## ????? ??????: ??????? ? ????? ??????????. ?????????? ???? ? ??????
+## ???????????? ????? (???? ? A-????, ?????? ?????).
+func _add_part(parent: Node3D, part_name: String, size: Vector3, at: Vector3,
+		mat: Material) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
 	inst.name = part_name
 	var box := BoxMesh.new()
@@ -266,6 +235,7 @@ func _add_part(parent: Node3D, part_name: String, size: Vector3, at: Vector3, ma
 	inst.material_override = mat
 	inst.position = at
 	parent.add_child(inst)
+	return inst
 
 
 func _build_camera() -> void:
