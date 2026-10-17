@@ -32,8 +32,12 @@ func spawn_enemies() -> Array[Enemy]:
 		Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
 		Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
 	]
+	# Защита от рассинхрона TOTAL_ENEMIES и списка точек: лишние враги не
+	# спавнятся с предупреждением вместо краша по индексу.
+	if _total_enemies > spots.size():
+		push_warning("ActorSpawner: точек спавна %d, а врагов запрошено %d — лишние пропущены." % [spots.size(), _total_enemies])
 	var spawned: Array[Enemy] = []
-	for i in range(_total_enemies):
+	for i in range(mini(_total_enemies, spots.size())):
 		var e := Enemy.new()
 		e.name = "Enemy%d" % (i + 1)
 		e.position = spots[i]

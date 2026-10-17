@@ -26,13 +26,21 @@ func _ready() -> void:
 
 
 func _setup_radar() -> void:
-	# Фон радара — тёмный прямоугольник.
-	_radar_rect = TextureRect.new()
-	_radar_rect.size = RADAR_SIZE
-	_radar_rect.position = Vector2(
+	# Сам Control — это зона радара: рисование идёт на нём (self.draw), поэтому
+	# у Control обязаны быть размер и позиция. Без них get_rect() = (0,0,0,0):
+	# точки врагов не проходили проверку радиуса, а треугольник игрока
+	# рисовался в углу (0,0) экрана вместо радара.
+	position = Vector2(
 		get_viewport_rect().size.x - RADAR_SIZE.x - RADAR_MARGIN.x,
 		RADAR_MARGIN.y
 	)
+	size = RADAR_SIZE
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# Фон радара — тёмный прямоугольник, заполняет Control целиком.
+	_radar_rect = TextureRect.new()
+	_radar_rect.size = RADAR_SIZE
+	_radar_rect.position = Vector2.ZERO
 	_radar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_radar_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar_rect.texture = _create_bg_texture()
@@ -95,18 +103,28 @@ func _update_enemy_cache(delta: float) -> void:
 	queue_redraw()
 
 
+## Чистый маппинг: смещение врага относительно игрока (мир, метры) → точка
+## на радаре в локальных координатах Control. Вынесен для unit-теста
+## (tests/test_minimap.gd): центр радара = RADAR_SIZE / 2, масштаб =
+## RADAR_SIZE.x / (MAX_RADIUS * 2) пикселей на метр.
+static func world_offset_to_radar_px(offset: Vector3) -> Vector2:
+	var scale: float = RADAR_SIZE.x / (MAX_RADIUS * 2.0)
+	return Vector2(offset.x, offset.z) * scale + RADAR_SIZE / 2.0
+
+
 ## Отрисовка радарного канваса через GPU (CanvasItem.draw_*).
 func _on_radar_draw() -> void:
+	if _player_ref == null or not is_instance_valid(_player_ref):
+		return
 	var rect := get_rect()
 	var center := rect.size / 2.0
-	var scale := float(rect.size.x) / (MAX_RADIUS * 2.0)
 	
 	# Враги (красные точки).
 	for enemy in _enemies:
-		var dir := enemy.global_position - _player_ref.global_position
-		if dir.length() > MAX_RADIUS:
+		var offset := enemy.global_position - _player_ref.global_position
+		if offset.length() > MAX_RADIUS:
 			continue
-		var screen_pos := center + Vector2(dir.x, dir.z) * scale
+		var screen_pos := world_offset_to_radar_px(offset)
 		if screen_pos.distance_to(center) < rect.size.x * 0.48:
 			draw_circle(screen_pos, 4.0, Color(1.0, 0.2, 0.15))
 	
