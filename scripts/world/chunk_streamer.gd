@@ -28,6 +28,8 @@ const HouseGenerator := preload("res://scripts/world/props/house_generator.gd")
 const RockGenerator := preload("res://scripts/world/props/rock_generator.gd")
 const CrateGenerator := preload("res://scripts/world/props/crate_generator.gd")
 const CampfireGenerator := preload("res://scripts/world/props/campfire_generator.gd")
+const LanternGenerator := preload("res://scripts/world/props/lantern_generator.gd")
+const Palette := preload("res://scripts/world/props/palette.gd")
 
 const WORLD_SIZE: float = 500.0
 
@@ -41,6 +43,7 @@ const UNIQUE_TYPES: Array[Dictionary] = [
 	{ "script": HouseGenerator, "count": 1 },
 	{ "script": CampfireGenerator, "count": 1 },
 	{ "script": CrateGenerator, "count": 1 },
+	{ "script": LanternGenerator, "count": 1 },
 ]
 
 ## Сетка занятости внутри чанка: одна ячейка — один объект.
@@ -59,6 +62,8 @@ var world_seed: int = 0
 
 var _terrain: Node3D = null
 var _player: Node3D = null
+## Мерцание огня (опционально): сюда регистрируются костры чанков.
+var fire_flicker: Node = null
 var _chunks: Dictionary = {}         # Vector2i -> Node3D
 var _chunk_stats: Dictionary = {}    # Vector2i -> { instances, mmi }
 var _queue: Array[Vector2i] = []
@@ -163,8 +168,14 @@ func _chunk_seed(cell: Vector2i) -> int:
 # ------------------------------------------------------------------ сборка чанка
 
 func _build_chunk(cell: Vector2i) -> void:
+	var cell_seed: int = _chunk_seed(cell)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = _chunk_seed(cell)
+	rng.seed = cell_seed
+
+	# Бюджет тёплого света: НЕ больше одного источника на чанк; выбор — из сида
+	# чанка, поэтому стриминг остаётся детерминированным.
+	var light_for_campfire: bool = cell_seed % 2 == 0
+	var light_for_lantern: bool = not light_for_campfire and cell_seed % 3 == 0
 	var origin := Vector3(
 		cell.x * chunk_size - WORLD_SIZE * 0.5,
 		0.0,
@@ -216,6 +227,10 @@ func _build_chunk(cell: Vector2i) -> void:
 			gen.build()
 			gen.position = Vector3(world_xz.x, _terrain.height_at(world_xz.x, world_xz.z), world_xz.z)
 			gen.rotation.y = rng.randf() * TAU
+			if def["script"] == CampfireGenerator and light_for_campfire:
+				_add_warm_light(gen, 0.55, 2.4, 8.0, true)
+			elif def["script"] == LanternGenerator and light_for_lantern:
+				_add_warm_light(gen, 2.1, 1.8, 7.0, false)
 			var view_end: float = _view_distance() + 30.0
 			for mi in gen.find_children("*", "MeshInstance3D", true, false):
 				(mi as MeshInstance3D).visibility_range_end = view_end
@@ -311,6 +326,28 @@ func _collect_parts(node: Node, xform: Transform3D, parts: Array) -> void:
 				"material": mi.material_override,
 			})
 		_collect_parts(child, child_xform, parts)
+
+
+## Тёплый источник света на инстансе (костёр/фонарь).
+## Тени выключены осознанно: куб-тень омни = 6 карт на источник, а вокруг
+## игрока их до ~16; глубину дают тень луны + SSAO. Затухание 1.35 —
+## мягкий тёплый круг, а не прожектор.
+func _add_warm_light(parent: Node3D, y: float, energy: float, light_range: float,
+		with_flicker: bool) -> void:
+	var light := OmniLight3D.new()
+	light.name = "WarmLight"
+	light.light_color = Palette.WARM_LIGHT
+	light.light_energy = energy
+	light.omni_range = light_range
+	light.omni_attenuation = 1.35
+	light.shadow_enabled = false
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 22.0
+	light.distance_fade_length = 8.0
+	light.position.y = y
+	parent.add_child(light)
+	if with_flicker and fire_flicker != null and fire_flicker.has_method("register"):
+		fire_flicker.call("register", light)
 
 
 ## Дистанция видимости: чуть больше радиуса спавна, чтобы чанки не «пропадали»

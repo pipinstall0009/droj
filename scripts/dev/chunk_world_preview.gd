@@ -1,19 +1,23 @@
 extends Node3D
 ## ============================================================================
-## ПРЕВЬЮ ЧАНКОВОГО МИРА (часть 2 из 3).
-## Рельеф + игрок + потоковая подгрузка чанков вокруг него.
-## Свет и туман — часть 3; здесь временная луна, чтобы видеть сцену.
+## ПРЕВЬЮ ЧАНКОВОГО МИРА (часть 2+3): рельеф, игрок, потоковые чанки,
+## зимняя ночь (свет/туман/виньетка) и снегопад.
 ## Запуск: godot --path . res://scenes/dev/chunk_world_preview.tscn
 ## ============================================================================
 
 const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
+const WinterEnvironment := preload("res://scripts/world/winter_environment.gd")
 const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
+const Snowfall := preload("res://scripts/world/snowfall.gd")
+const FireFlicker := preload("res://scripts/world/fire_flicker.gd")
 
 const WORLD_SEED: int = 777001
+const VIEW_DISTANCE: float = 168.0
 
 var _terrain: Node3D
 var _player: AdvancedPlayerController
 var _streamer: Node3D
+var _flicker: Node3D
 var _stats_label: Label
 var _stats_timer: float = 0.0
 
@@ -24,15 +28,27 @@ func _ready() -> void:
 	add_child(_terrain)
 	_terrain.generate(WORLD_SEED)
 
+	WinterEnvironment.new().configure(self, VIEW_DISTANCE)
+
 	_player = AdvancedPlayerController.new()
 	_player.name = "Player"
 	_player.position = Vector3(0.0, _terrain.height_at(0.0, 0.0) + 0.6, 0.0)
 	add_child(_player)
 
+	_flicker = FireFlicker.new()
+	_flicker.name = "FireFlicker"
+	add_child(_flicker)
+
 	_streamer = ChunkStreamer.new()
 	_streamer.name = "ChunkStreamer"
 	add_child(_streamer)
+	_streamer.set("fire_flicker", _flicker)
 	_streamer.setup(_terrain, _player, WORLD_SEED)
+
+	var snow: GPUParticles3D = Snowfall.new()
+	snow.name = "Snowfall"
+	add_child(snow)
+	snow.attach_to(_player)
 
 	_build_hint_ui()
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
@@ -68,7 +84,7 @@ func _process(delta: float) -> void:
 		return
 	_stats_timer = 0.5
 	var stats: Dictionary = _streamer.get_stats()
-	_stats_label.text = "чанков: %d · объектов: %d · MultiMesh: %d · FPS: %d" % [
+	_stats_label.text = "чанков: %d · объектов: %d · MultiMesh: %d · огней: %d · FPS: %d" % [
 		int(stats["chunks"]), int(stats["instances"]), int(stats["mmi"]),
-		Engine.get_frames_per_second(),
+		int(_flicker.call("active_count")), Engine.get_frames_per_second(),
 	]

@@ -19,11 +19,12 @@ const HouseGenerator := preload("res://scripts/world/props/house_generator.gd")
 const RockGenerator := preload("res://scripts/world/props/rock_generator.gd")
 const CrateGenerator := preload("res://scripts/world/props/crate_generator.gd")
 const CampfireGenerator := preload("res://scripts/world/props/campfire_generator.gd")
+const LanternGenerator := preload("res://scripts/world/props/lantern_generator.gd")
 
 const COLOR_TOLERANCE := 0.08
 const PALETTE_COLORS: Array[Color] = [
 	Palette.SNOW, Palette.SNOW_SHADOW, Palette.WOOD_LIGHT, Palette.WOOD_DARK,
-	Palette.STONE, Palette.PINE, Palette.EMBER,
+	Palette.STONE, Palette.PINE, Palette.WARM_LIGHT, Palette.EMBER,
 ]
 
 var _failures: int = 0
@@ -37,6 +38,7 @@ func _ready() -> void:
 	_check_generator("crate", CrateGenerator, 401, {})
 	_check_generator("barrel", CrateGenerator, 402, { "variant": &"barrel" })
 	_check_generator("campfire", CampfireGenerator, 501, {})
+	_check_generator("lantern", LanternGenerator, 601, {})
 
 	if _failures == 0:
 		print("[props-test] PASS: детерминизм, палитра, шершавость, снег и джиттер — ок")
