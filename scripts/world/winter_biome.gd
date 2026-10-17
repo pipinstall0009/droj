@@ -1,6 +1,11 @@
 extends Node3D
 class_name WinterBiome
 
+## Ссылка на класс рельефа через preload, а не через глобальный class_name:
+## глобальный кэш классов обновляет только редактор, и headless-прогон
+## (тесты, CI) не увидел бы новый тип.
+const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
+
 ## ============================================================================
 ## WINTER BIOME — процедурная зимняя локация 500×500 м.
 ## Реализует спецификацию procedural_location.gd на корректном API Godot 4.7:
@@ -74,16 +79,24 @@ var _mat_bush: StandardMaterial3D
 var _mat_deer: StandardMaterial3D
 var _mat_track: StandardMaterial3D
 
+var _seed: int = 0
+var _terrain: WinterTerrain = null
+var _player: AdvancedPlayerController = null
+var _snow: GPUParticles3D = null
+
 
 func _ready() -> void:
-	var seed_value: int = _resolve_seed()
-	_rng.seed = seed_value if seed_value != 0 else randi()
+	_seed = _resolve_seed()
+	if _seed == 0:
+		_seed = randi()
+	_rng.seed = _seed
 	_init_materials()
 	_init_grid()
 	_build_environment()
 	_build_terrain()
 	_build_props()
 	_spawn_player()
+	_build_snowfall()
 	_build_hint_ui()
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
 
@@ -126,6 +139,17 @@ func _build_environment() -> void:
 	env.fog_density = 0.0032
 	env.fog_light_color = Color(0.72, 0.78, 0.9)
 	env.fog_sky_affect = 0.0
+	# Дешёвая глубина на стыках и мягкий морозный bloom — без SDFGI/SSR
+	# (в деревне они замерены как просадка до 12 FPS на RTX 3070).
+	env.sdfgi_enabled = false
+	env.ssao_enabled = true
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.1
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_strength = 0.9
+	env.glow_hdr_threshold = 1.1
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env_node.environment = env
 	add_child(env_node)
 
@@ -140,48 +164,16 @@ func _build_environment() -> void:
 
 
 func _build_terrain() -> void:
-	var ground := StaticBody3D.new()
-	ground.name = "SnowGround"
-	var mesh_inst := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(WORLD_SIZE, WORLD_SIZE)
-	mesh_inst.mesh = plane
-	mesh_inst.material_override = _make_snow_material()
-	ground.add_child(mesh_inst)
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(WORLD_SIZE, 1.0, WORLD_SIZE)
-	col.shape = box
-	col.position.y = -0.5
-	ground.add_child(col)
-	add_child(ground)
+	_terrain = WinterTerrain.new()
+	_terrain.name = "Terrain"
+	add_child(_terrain)
+	_terrain.generate(_seed)
 	_build_bounds()
 
 
-## Один меш пола (1 draw call) + полоса снега: всё равно одна плоскость.
-## Текстура снега — шум, чтобы 500 метров не выглядели одним белым пятном.
-func _make_snow_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.92, 0.95, 1.0)
-	mat.roughness = 0.86
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise.seed = _rng.randi()
-	noise.frequency = 0.06
-	noise.fractal_octaves = 4
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.seamless = true
-	tex.noise = noise
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.78, 0.83, 0.9))
-	ramp.set_color(1, Color(1.0, 1.0, 1.0))
-	tex.color_ramp = ramp
-	mat.albedo_texture = tex
-	mat.uv1_scale = Vector3(64.0, 64.0, 1.0)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	return mat
+## Высота рельефа (делегат для раскладки и тестов).
+func height_at(wx: float, wz: float) -> float:
+	return _terrain.height_at(wx, wz) if _terrain != null else 0.0
 
 
 ## Невидимые стены по периметру: за кромку мира не убежать.
@@ -214,11 +206,14 @@ func _init_grid() -> void:
 func _cell_position(cell: Vector2i) -> Vector3:
 	var half: float = WORLD_SIZE * 0.5
 	var jitter: float = GRID_CELL_SIZE * 0.35
-	return Vector3(
+	var pos := Vector3(
 		(cell.x + 0.5) * GRID_CELL_SIZE - half + _rng.randf_range(-jitter, jitter),
 		0.0,
 		(cell.y + 0.5) * GRID_CELL_SIZE - half + _rng.randf_range(-jitter, jitter)
 	)
+	# Объекты ставятся на поверхность рельефа, а не в плоскость y=0.
+	pos.y = height_at(pos.x, pos.z)
+	return pos
 
 
 ## Свободна ли точка: поляна спавна, кромка карты и дистанции до соседей.
@@ -633,10 +628,10 @@ func _build_parts(id: StringName) -> Array:
 # ------------------------------------------------------------------ игрок и UI
 
 func _spawn_player() -> void:
-	var player := AdvancedPlayerController.new()
-	player.name = "Player"
-	player.position = Vector3(0.0, 0.5, 0.0)
-	add_child(player)
+	_player = AdvancedPlayerController.new()
+	_player.name = "Player"
+	_player.position = Vector3(0.0, height_at(0.0, 0.0) + 0.6, 0.0)
+	add_child(_player)
 	# Один фонарь у поляны спавна даёт тёплую точку притяжения.
 	_add_lantern_light(Vector3(6.0, 0.0, -5.0))
 	# Костёр в центре поляны — второй (и последний) источник света.
@@ -652,7 +647,7 @@ func _add_lantern_light(pos: Vector3) -> void:
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 24.0
 	light.distance_fade_length = 8.0
-	light.position = pos + Vector3(0.0, 2.4, 0.0)
+	light.position = Vector3(pos.x, height_at(pos.x, pos.z) + 2.4, pos.z)
 	add_child(light)
 
 
@@ -665,8 +660,51 @@ func _add_campfire_light(pos: Vector3) -> void:
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 22.0
 	light.distance_fade_length = 8.0
-	light.position = pos + Vector3(0.0, 0.6, 0.0)
+	light.position = Vector3(pos.x, height_at(pos.x, pos.z) + 0.6, pos.z)
 	add_child(light)
+
+
+## Снегопад: один GPU-эмиттер, который следует за игроком. Мир большой —
+## гонять частицы по всей карте бессмысленно и дорого.
+func _build_snowfall() -> void:
+	_snow = GPUParticles3D.new()
+	_snow.name = "Snowfall"
+	_snow.amount = 320
+	_snow.lifetime = 7.0
+	_snow.preprocess = 3.0
+	_snow.visibility_aabb = AABB(Vector3(-45.0, -20.0, -45.0), Vector3(90.0, 40.0, 90.0))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(32.0, 10.0, 32.0)
+	pm.direction = Vector3(0.0, -1.0, 0.0)
+	pm.spread = 10.0
+	pm.gravity = Vector3(0.0, -2.2, 0.0)
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 2.4
+	pm.scale_min = 0.4
+	pm.scale_max = 0.9
+	pm.color = Color(1.0, 1.0, 1.0, 0.9)
+	_snow.process_material = pm
+
+	var flake := QuadMesh.new()
+	flake.size = Vector2(0.075, 0.075)
+	var flake_mat := StandardMaterial3D.new()
+	flake_mat.albedo_color = Color(0.95, 0.97, 1.0)
+	flake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flake_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	flake_mat.vertex_color_use_as_albedo = true
+	flake.material = flake_mat
+	_snow.draw_pass_1 = flake
+	_snow.local_coords = false
+	add_child(_snow)
+	if is_instance_valid(_player):
+		_snow.global_position = _player.global_position + Vector3(0.0, 14.0, 0.0)
+
+
+func _process(_delta: float) -> void:
+	if _snow != null and is_instance_valid(_player):
+		_snow.global_position = _player.global_position + Vector3(0.0, 14.0, 0.0)
 
 
 func _build_hint_ui() -> void:
