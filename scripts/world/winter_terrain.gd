@@ -69,9 +69,12 @@ var _mesh_instance: MeshInstance3D = null
 
 
 ## Сгенерировать рельеф: высоты → меш → коллизия. Синхронно за ~десятки мс.
-func generate(seed_value: int) -> void:
+## height_modifier — необязательная чистая функция (x, z) → Δвысоты (ущелье S5):
+## запекается в heightfield, поэтому height_at остаётся единственным
+## источником правды и для спавна пропов, и для коллизии.
+func generate(seed_value: int, height_modifier: Callable = Callable()) -> void:
 	var start := Time.get_ticks_msec()
-	_build_heights(seed_value)
+	_build_heights(seed_value, height_modifier)
 	_build_mesh()
 	_build_collision()
 	print("[WinterTerrain] %d×%d, %.0f м — собрано за %d мс" % [
@@ -101,7 +104,7 @@ func get_mesh_instance() -> MeshInstance3D:
 
 # ------------------------------------------------------------------ высоты
 
-func _build_heights(seed_value: int) -> void:
+func _build_heights(seed_value: int, height_modifier: Callable = Callable()) -> void:
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -120,6 +123,8 @@ func _build_heights(seed_value: int) -> void:
 			var h: float = noise.get_noise_2d(wx, wz) * HEIGHT_SCALE
 			# Поляна спавна — плоская; рельеф набирает силу к периферии.
 			h *= smoothstep(FLAT_INNER, FLAT_OUTER, Vector2(wx, wz).length())
+			if height_modifier.is_valid():
+				h += float(height_modifier.call(wx, wz))
 			_height_data[zi * RESOLUTION + xi] = h
 
 

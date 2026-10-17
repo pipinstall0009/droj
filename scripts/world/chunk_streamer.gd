@@ -31,6 +31,7 @@ const CampfireGenerator := preload("res://scripts/world/props/campfire_generator
 const LanternGenerator := preload("res://scripts/world/props/lantern_generator.gd")
 const Palette := preload("res://scripts/world/props/palette.gd")
 const BiomeMap := preload("res://scripts/world/biome_map.gd")
+const MeshMerger := preload("res://scripts/world/props/mesh_merger.gd")
 
 const WORLD_SIZE: float = 500.0
 
@@ -63,6 +64,10 @@ var world_seed: int = 0
 @export var mass_variants: int = 3
 ## Тени массовки (деревья/камни): в low-пресете выключаются ради FPS.
 var mass_shadows: bool = true
+## Радиус теней в чанках от игрока (2b-lite): дальние чанки не попадают
+## в проход теней — их меши не рисуются второй раз.
+@export var shadow_radius_chunks: int = 1
+var _shadow_center: Vector2i = Vector2i(-9999, -9999)
 
 var _terrain: Node3D = null
 var _player: Node3D = null
@@ -72,6 +77,9 @@ var _chunks: Dictionary = {}         # Vector2i -> Node3D
 var _chunk_stats: Dictionary = {}    # Vector2i -> { instances, mmi }
 var _queue: Array[Vector2i] = []
 var _prototypes: Dictionary = {}     # "type_variant" -> Array частей
+## Бюджет склейки (2b-lite): сколько draw call срезали на уникальных пропах.
+var _merge_before: int = 0
+var _merge_after: int = 0
 
 var _chunks_per_axis: int = 0
 var _cell_size: float = 8.0
@@ -82,14 +90,17 @@ var _profile_cache: Dictionary = {}   # Vector2i -> профиль плотно�
 
 
 ## Подключить стример: рельеф (height_at), игрок, сид мира.
-func setup(terrain: Node3D, player: Node3D, seed_value: int) -> void:
+## biome_map — необязательно: сцена уже могла создать его для модификатора
+## рельефа; без него стример создаёт свой (сид тот же → карта идентична).
+func setup(terrain: Node3D, player: Node3D, seed_value: int, biome_map: BiomeMap = null) -> void:
 	_terrain = terrain
 	_player = player
 	world_seed = seed_value
 	_chunks_per_axis = int(ceil(WORLD_SIZE / chunk_size))
 	_cell_size = chunk_size / float(GRID_CELLS)
-	_biome = BiomeMap.new()
-	_biome.setup(seed_value)
+	_biome = biome_map if biome_map != null else BiomeMap.new()
+	if _biome.world_seed != seed_value:
+		_biome.setup(seed_value)
 	_profile_cache.clear()
 
 
@@ -109,12 +120,18 @@ func tick_now() -> void:
 
 
 func get_stats() -> Dictionary:
-	var instances: int = 0
-	var mmi: int = 0
+	var instance_count: int = 0
+	var mmi_count: int = 0
 	for cell in _chunk_stats.keys():
-		instances += int(_chunk_stats[cell]["instances"])
-		mmi += int(_chunk_stats[cell]["mmi"])
-	return { "chunks": _chunks.size(), "instances": instances, "mmi": mmi }
+		instance_count += int(_chunk_stats[cell]["instances"])
+		mmi_count += int(_chunk_stats[cell]["mmi"])
+	return {
+		"chunks": _chunks.size(),
+		"instances": instance_count,
+		"mmi": mmi_count,
+		"merge_before": _merge_before,
+		"merge_after": _merge_after,
+	}
 
 
 func get_chunk(cell: Vector2i) -> Node3D:
@@ -127,6 +144,12 @@ func _update_streaming() -> void:
 	if _player == null or _terrain == null or _chunks_per_axis <= 0:
 		return
 	var center := _player_chunk()
+
+	# Переезд в другой чанк → пересчитать, кому из чанков положены тени
+	# (2b-lite: проход теней получают только ближние чанки).
+	if center != _shadow_center:
+		_shadow_center = center
+		_apply_shadow_policy(center)
 
 	# Удаление дальних чанков (порог строго больше порога спавна — гистерезис).
 	for cell in _chunks.keys():
@@ -266,6 +289,11 @@ func _build_chunk(cell: Vector2i) -> void:
 			if def["script"] == CrateGenerator:
 				gen.set("variant", &"barrel" if rng.randf() < 0.35 else &"crate")
 			gen.build()
+			# 2b-lite: склейка частей пропа по материалу (дом 7→4, фонарь 4→3).
+			# Коллизии и свет внутри пропа не трогаются.
+			var merged: Vector2i = MeshMerger.merge_children(gen)
+			_merge_before += merged.x
+			_merge_after += merged.y
 			gen.position = Vector3(world_xz.x, _terrain.height_at(world_xz.x, world_xz.z), world_xz.z)
 			gen.rotation.y = rng.randf() * TAU
 			if light_roll and not light_placed:
@@ -284,6 +312,7 @@ func _build_chunk(cell: Vector2i) -> void:
 
 	_chunks[cell] = chunk
 	_chunk_stats[cell] = { "instances": instances, "mmi": mmi_count }
+	_apply_shadow_to_chunk(chunk, _wants_shadows(cell))
 
 
 ## Одна свободная ячейка 8×8 м: возвращает локальную позицию в чанке или null.
@@ -355,6 +384,9 @@ func _get_prototype(script: GDScript, type_index: int, variant: int) -> Array:
 	var parts: Array = []
 	_collect_parts(gen, Transform3D.IDENTITY, parts)
 	gen.free()
+	# 2b-lite: части с одинаковым материалом → одна поверхность. Дерево
+	# 4 части (ствол + 3 яруса одной хвойной краски) → 2 draw call.
+	parts = MeshMerger.merge_parts(parts)
 	_prototypes[key] = parts
 	return parts
 
@@ -400,3 +432,28 @@ func _add_warm_light(parent: Node3D, y: float, energy: float, light_range: float
 ## на глазах; дальний туман (часть 3) скроет границу подгрузки.
 func _view_distance() -> float:
 	return float(spawn_radius_chunks + 1) * chunk_size
+
+
+# ------------------------------------------------------------------ тени (2b-lite)
+
+## Положены ли тени чанку: только в радиусе shadow_radius_chunks от игрока.
+func _wants_shadows(cell: Vector2i) -> bool:
+	if not mass_shadows:
+		return false
+	return _chebyshev(cell, _player_chunk()) <= shadow_radius_chunks
+
+
+func _apply_shadow_policy(center: Vector2i) -> void:
+	for cell in _chunks.keys():
+		_apply_shadow_to_chunk(_chunks[cell] as Node3D,
+			mass_shadows and _chebyshev(cell, center) <= shadow_radius_chunks)
+
+
+## Включить/выключить тени у всех геометрических инстансов чанка
+## (массовка MultiMesh и склеенные меши уникальных пропов).
+func _apply_shadow_to_chunk(chunk: Node3D, enabled: bool) -> void:
+	var mode: GeometryInstance3D.ShadowCastingSetting = \
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for node in chunk.find_children("*", "GeometryInstance3D", true, false):
+		(node as GeometryInstance3D).cast_shadow = mode

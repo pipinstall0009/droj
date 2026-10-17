@@ -33,6 +33,7 @@ func _ready() -> void:
 	_test_transitions()
 	_test_profiles()
 	_test_cost()
+	_test_gorge()
 	_test_streamer_integration()
 
 	if _failures == 0:
@@ -222,7 +223,58 @@ func _test_cost() -> void:
 	print("[biome-test] дешевизна: 10 000 профилей за %.1f мс (кэш на чанк)" % spent_ms)
 
 
-# ------------------------------------------------------- 6. стык со стримером
+# ------------------------------------------------------- 6. ущелье и стык S5
+
+func _test_gorge() -> void:
+	var map := BiomeMap.new()
+	map.setup(SEED)
+
+	# 1. Вне зоны S5 модификатор строго ноль — на стыке не может быть обрыва.
+	for point in [Vector2(0, 0), Vector2(40, 0), Vector2(-20, -55), Vector2(-55, -20), Vector2(-20, -20)]:
+		if absf(map.gorge_height(point.x, point.y)) > 0.001:
+			_fail("модификатор ущелья вне S5 в %s = %.2f" % [str(point), map.gorge_height(point.x, point.y)])
+			_failures += 1
+
+	# 2. Непрерывность на стыке S5/S4: шаг 0.5 м → скачок высоты ≤ 0.3 м
+	# (наклон ≤ 0.6 м/м — это пологий сход, а не обрыв).
+	var max_step: float = 0.0
+	var prev: float = map.gorge_height(-75.0, -55.0)
+	var x: float = -74.5
+	while x <= -20.0:
+		var h: float = map.gorge_height(x, -55.0)
+		max_step = maxf(max_step, absf(h - prev))
+		prev = h
+		x += 0.5
+	if max_step > 0.3:
+		_fail("обрыв на стыке S5/S4: скачок %.2f м за 0.5 м" % max_step)
+		_failures += 1
+
+	# 3. Выпечка в рельеф: terrain с модификатором проседает в ущелье и
+	# не меняется вне зоны. height_at остаётся единственным источником правды.
+	var plain := WinterTerrain.new()
+	add_child(plain)
+	plain.generate(SEED)
+	var carved := WinterTerrain.new()
+	add_child(carved)
+	carved.generate(SEED, func(px: float, pz: float) -> float:
+		return map.gorge_height(px, pz))
+
+	var floor_delta: float = carved.height_at(-55.0, -55.0) - plain.height_at(-55.0, -55.0)
+	if floor_delta > -2.5:
+		_fail("ущелье не прорезано в рельефе: Δh днища %.2f м" % floor_delta)
+		_failures += 1
+	var outside_delta: float = absf(carved.height_at(0.0, 0.0) - plain.height_at(0.0, 0.0))
+	if outside_delta > 0.05:
+		_fail("модификатор ущелья задел центр мира: Δh %.2f м" % outside_delta)
+		_failures += 1
+	print("[biome-test] ущелье: макс. шаг на стыке %.2f м, Δh днища %.1f м, вне зоны %.2f м" % [
+		max_step, floor_delta, outside_delta])
+
+	plain.queue_free()
+	carved.queue_free()
+
+
+# ------------------------------------------------------- 7. стык со стримером
 
 func _test_streamer_integration() -> void:
 	var terrain := WinterTerrain.new()

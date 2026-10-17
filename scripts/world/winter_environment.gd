@@ -30,6 +30,11 @@ const MOON_ANGLE := Vector3(-40.0, -30.0, 0.0)
 const FOG_EXTINCTION := 2.2
 const FOG_HEIGHT := 4.0
 const FOG_HEIGHT_DENSITY := 0.35
+## Туман отключён по решению пользователя (ревью 18.10): мир должен читаться
+## насквозь. Важно: за границей плотности тумана теперь видна граница
+## подгрузки чанков (112–168 м) — если она начнёт мешать, вернуть true здесь,
+## других правок не потребуется.
+const FOG_ENABLED := false
 
 ## Собирает окружение в parent: WorldEnvironment + луна + виньетка.
 ## profile — пресет качества (SettingsManager.QUALITY_PRESETS): от него зависят
@@ -75,7 +80,7 @@ func configure(parent: Node3D, view_distance: float, profile: Dictionary = {}) -
 
 	# --- Туман: экспоненциальный, с высотной составляющей (низины тонут
 	# в дымке), плотность из дальности видимости.
-	env.fog_enabled = true
+	env.fog_enabled = FOG_ENABLED
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = FOG_COLOR
 	env.fog_light_energy = 0.8

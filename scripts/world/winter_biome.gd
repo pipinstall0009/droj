@@ -14,6 +14,7 @@ const WinterEnvironment := preload("res://scripts/world/winter_environment.gd")
 const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
 const Snowfall := preload("res://scripts/world/snowfall.gd")
 const FireFlicker := preload("res://scripts/world/fire_flicker.gd")
+const BiomeMap := preload("res://scripts/world/biome_map.gd")
 
 const WORLD_SIZE: float = 500.0
 ## ОДИН параметр дальности: плотность тумана (WinterEnvironment) + LOD-дистанции
@@ -25,6 +26,8 @@ const VIEW_DISTANCE: float = 168.0
 
 var _seed: int = 0
 var _terrain: Node3D = null
+## Единая карта зон: и рельеф (ущелье), и стример работают от неё.
+var _biome: BiomeMap = null
 var _player: AdvancedPlayerController = null
 var _streamer: Node3D = null
 var _snow: GPUParticles3D = null
@@ -46,7 +49,13 @@ func _ready() -> void:
 	_terrain = WinterTerrain.new()
 	_terrain.name = "Terrain"
 	add_child(_terrain)
-	_terrain.generate(_seed)
+	# Карта биомов создаётся ДО рельефа: модификатор высот ущелья S5 берётся
+	# из неё и запекается в heightfield. Один и тот же экземпляр идёт стримеру,
+	# поэтому карта зон и рельеф гарантированно не расходятся.
+	_biome = BiomeMap.new()
+	_biome.setup(_seed)
+	_terrain.generate(_seed, func(x: float, z: float) -> float:
+		return _biome.gorge_height(x, z))
 	_build_bounds()
 
 	# Пресет качества из настроек: дальность/туман/SSAO/снег/тени массовки.
@@ -79,7 +88,7 @@ func _ready() -> void:
 	_streamer.set("spawn_radius_chunks", int(profile.get("spawn_radius", 2)))
 	_streamer.set("despawn_radius_chunks", int(profile.get("spawn_radius", 2)) + 1)
 	_streamer.set("mass_shadows", bool(profile.get("mass_shadows", true)))
-	_streamer.setup(_terrain, _player, _seed)
+	_streamer.setup(_terrain, _player, _seed, _biome)
 	# Прогрев без бюджета: чанки стоят ДО первого кадра — нет «падения в пустоту»
 	# при загрузке из сохранения и при первом входе в мир.
 	_streamer.tick_now()

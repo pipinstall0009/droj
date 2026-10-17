@@ -161,6 +161,44 @@ func biome_at(x: float, z: float) -> int:
 	return int(sample(x, z)["zone"])
 
 
+## =============================================================== рельеф ущелья
+## Чистая функция (x, z) → Δвысоты для S5. Единственный источник правды
+## остаётся у WinterTerrain.height_at: модификатор запекается в heightfield
+## при генерации и в рантайме ничего не стоит.
+## Геометрия: траншея вдоль оси X с бортами + затухание к нулю ЗА 12 м до
+## границ зоны (иначе на стыке S5/S4 был бы обрыв).
+const GORGE_AXIS_Z: float = -55.0      # ось ущелья (северо-западная четверть)
+const GORGE_FLOOR: float = -4.0        # глубина днища
+const GORGE_RIM: float = 5.0           # подъём бортов над рельефом
+const GORGE_BORDER_FADE: float = 12.0  # затухание у границ зоны, м
+
+
+func gorge_height(x: float, z: float) -> float:
+	var mask: float = gorge_mask(x, z)
+	if mask <= 0.0:
+		return 0.0
+	# Ось слегка извивается шумом того же сида — ущелье не «линейка».
+	var axis_z: float = GORGE_AXIS_Z + _noise_z.get_noise_2d(x, 0.0) * 8.0
+	var d: float = absf(z - axis_z)
+	var profile: float
+	if d < 6.0:
+		profile = GORGE_FLOOR
+	elif d < 14.0:
+		profile = lerpf(GORGE_FLOOR, GORGE_RIM, smoothstep(6.0, 14.0, d))
+	else:
+		# Борта плавно возвращаются к обычному рельефу к 30 м от оси.
+		profile = GORGE_RIM * (1.0 - smoothstep(20.0, 30.0, d))
+	return profile * mask
+
+
+## Маска зоны S5: 1 внутри, 0 на границах и за ними; плавный сход 12 м.
+func gorge_mask(x: float, z: float) -> float:
+	var fade: float = GORGE_BORDER_FADE
+	var mx: float = clampf(minf((-CORE_HALF - x) / fade, (x + PERIMETER_INNER) / fade), 0.0, 1.0)
+	var mz: float = clampf(minf((-CORE_HALF - z) / fade, (z + PERIMETER_INNER) / fade), 0.0, 1.0)
+	return smoothstep(0.0, 1.0, mx) * smoothstep(0.0, 1.0, mz)
+
+
 ## Профиль плотности для точки мира: смесь профилей двух зон на переходе.
 ## Возвращает копию — вызывающий может мутировать её без последствий.
 func profile_at(x: float, z: float) -> Dictionary:

@@ -28,6 +28,10 @@ func build() -> void:
 	var base_radius: float = rng.randf_range(0.7, 0.95)
 	var top_y: float = trunk_height
 	var top_radius: float = base_radius
+	# Одна краска кроны на всё дерево: ярусы могут быть склеены в одну
+	# поверхность (2b-lite: 4 draw call → 2), пока остаются различимыми
+	# по варианту — цвет выбирается один раз на дерево.
+	var crown_material: StandardMaterial3D = make_material(pick_color(Palette.PINE))
 
 	for tier in tiers:
 		var f: float = float(tier) / float(maxi(tiers - 1, 1))
@@ -41,7 +45,7 @@ func build() -> void:
 		mesh.radial_segments = 7
 		mesh.rings = 4
 		blob.mesh = mesh
-		blob.material_override = make_material(pick_color(Palette.PINE))
+		blob.material_override = crown_material
 		blob.position = Vector3(
 			rng.randf_range(-0.16, 0.16) * (1.0 - f * 0.6),
 			y,

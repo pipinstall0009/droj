@@ -525,8 +525,11 @@ func _spawn_dash_trail() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.1
 	sphere.height = 0.2
+	# Материал — на САМ меш частицы: у GPUParticles3D нет метода
+	# set_surface_override_material (это MeshInstance3D), из-за него сыпались
+	# SCRIPT ERROR при каждом рывке.
+	sphere.surface_set_material(0, mat)
 	_dash_trail.draw_pass_1 = sphere
-	_dash_trail.set_surface_override_material(0, mat)
 
 	add_child(_dash_trail)
 	_dash_trail.emitting = true
