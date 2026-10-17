@@ -76,6 +76,14 @@ var save_overlay_box: VBoxContainer
 var save_slot_buttons: Array[Button] = []
 var _save_overlay_open := false
 
+# Экран смерти (часть 4: игровой цикл).
+var _death_dim: ColorRect
+var _death_center: CenterContainer
+var _death_btn_load: Button
+var _death_btn_menu: Button
+var _death_btn_restart: Button
+var _death_shown := false
+
 
 func _ready() -> void:
 	# UI перехватывает ввод даже на паузе (get_tree().paused = true).
@@ -385,6 +393,7 @@ func _initialize_ui_nodes() -> void:
 	# --- Меню паузы и выбор слота сохранения.
 	_build_pause_menu(root)
 	_build_save_overlay(root)
+	_build_death_screen(root)
 
 
 ## Реактивное связывание с шиной: UI ничего не знает об игроке/врагах/уровне.
@@ -450,6 +459,9 @@ func _on_player_coins(amount: int) -> void:
 ## Пауза изолирована здесь: UI на PROCESS_MODE_ALWAYS получает ввод даже при
 ## get_tree().paused = true (потокобезопасный перехват ESC из любого кадра).
 func _unhandled_input(event: InputEvent) -> void:
+	# На экранах смерти/победы Esc не переключает паузу (там только кнопки).
+	if GameStateManager.state == GameStateManager.GameState.GAME_OVER:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if GameStateManager.state == GameStateManager.GameState.PAUSE_MENU:
 			GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
@@ -789,6 +801,8 @@ func game_over(win: bool, killed: int, total: int) -> void:
 	hint_label.text = "Ctrl+R — заново"
 	for d in _dots:
 		d.modulate.a = 0.15
+	if not win:
+		_show_death_screen()
 
 
 # ------------------------------------------------------------------ меню паузы и сохранений
@@ -909,3 +923,74 @@ func set_coins(value: int) -> void:
 
 func get_coins() -> int:
 	return _coins
+
+
+# ------------------------------------------------------------------ экран смерти
+
+## Экран смерти: затемнение, заголовок и кнопки. Мир замирает после анимации
+## затемнения — сначала успевает проиграться падение игрока.
+## Двойная смерть невозможна: гейт _death_shown + player.alive в take_damage.
+func _build_death_screen(root: Control) -> void:
+	_death_dim = ColorRect.new()
+	_death_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_death_dim.color = Color(0.0, 0.0, 0.0, 0.0)
+	_death_dim.visible = false
+	root.add_child(_death_dim)
+
+	_death_center = CenterContainer.new()
+	_death_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_death_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_center.visible = false
+	root.add_child(_death_center)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	_death_center.add_child(box)
+
+	var title := Label.new()
+	title.text = "ВЫ ПОГИБЛИ"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(title, 48, Color(0.9, 0.22, 0.18), 6)
+	box.add_child(title)
+
+	var hint := Label.new()
+	hint.text = "Мир замер. Что дальше?"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(hint, 18, FONT_DIM, 3)
+	box.add_child(hint)
+
+	_death_btn_load = _make_menu_button("ЗАГРУЗИТЬ ПОСЛЕДНЕЕ СОХРАНЕНИЕ")
+	_death_btn_load.pressed.connect(_on_death_load)
+	box.add_child(_death_btn_load)
+
+	_death_btn_menu = _make_menu_button("В ГЛАВНОЕ МЕНЮ")
+	_death_btn_menu.pressed.connect(GameFlow.open_main_menu)
+	box.add_child(_death_btn_menu)
+
+	_death_btn_restart = _make_menu_button("НАЧАТЬ ЗАНОВО")
+	_death_btn_restart.pressed.connect(GameFlow.start_new_game)
+	box.add_child(_death_btn_restart)
+
+
+func _show_death_screen() -> void:
+	if _death_shown:
+		return
+	_death_shown = true
+	var has_save: bool = SaveManager.has_any_save()
+	_death_btn_load.visible = has_save
+	_death_btn_restart.visible = not has_save
+	_death_dim.color = Color(0.0, 0.0, 0.0, 0.0)
+	_death_dim.visible = true
+	_death_center.visible = true
+	var tw := create_tween()
+	tw.tween_property(_death_dim, "color:a", 0.86, 0.5)
+	tw.tween_callback(func() -> void:
+		# Мир замирает: UI живёт на PROCESS_MODE_ALWAYS, кнопки работают.
+		get_tree().paused = true
+	)
+
+
+func _on_death_load() -> void:
+	var slot: int = SaveManager.most_recent_slot()
+	if slot >= 0:
+		GameFlow.continue_game(slot)

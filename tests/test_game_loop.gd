@@ -1,0 +1,176 @@
+extends Node
+## ============================================================================
+## GAME LOOP TEST — смерть, сейвы, загрузка мира, переходы.
+## Проверяет:
+##   • экран смерти: GAME_OVER, пауза мира, панель показана, двойная смерть
+##     невозможна (player_died срабатывает ровно один раз);
+##   • миграцию сейва v1 → v2: world_state дополняется, версия обновляется;
+##   • загрузку зимнего мира: сид/позиция/HP из pending_load применяются,
+##     чанки прогреты ДО первого кадра (нет «падения в пустоту»);
+##   • переходы туда-обратно без утечек узлов.
+## Запуск: godot --headless --path . res://scenes/tests/test_game_loop.tscn
+## (exit code 0 = pass, 1 = fail).
+## ============================================================================
+
+const WORLD_SCENE := preload("res://scenes/world.tscn")
+const WINTER_SCENE := preload("res://scenes/winter_biome.tscn")
+const TEST_SLOT: int = 4
+const SETTLE_SECONDS: float = 1.5
+const FADE_SECONDS: float = 0.9
+
+var _died_count: int = 0
+
+
+func _ready() -> void:
+	EventBus.player_died.connect(_on_player_died)
+	var failures: int = 0
+	failures += await _test_death_screen()
+	failures += _test_save_migration()
+	failures += await _test_pending_load_winter()
+	failures += await _test_transitions_no_leaks()
+	SaveManager.delete_slot(TEST_SLOT)
+
+	if failures == 0:
+		print("[game-loop-test] PASS: смерть, миграция сейвов, загрузка мира и переходы — ок")
+		get_tree().quit(0)
+	else:
+		printerr("[game-loop-test] FAILED: проблем — %d" % failures)
+		get_tree().quit(1)
+
+
+func _on_player_died() -> void:
+	_died_count += 1
+
+
+func _test_death_screen() -> int:
+	var failures: int = 0
+	var world: Node = WORLD_SCENE.instantiate()
+	world.set("world_seed", 4242)
+	add_child(world)
+	await get_tree().create_timer(SETTLE_SECONDS).timeout
+
+	var players: Array[Node] = get_tree().get_nodes_in_group("player")
+	if players.is_empty():
+		_fail("нет игрока в мире")
+		return 1
+	var player := players[0] as AdvancedPlayerController
+	player.take_damage(99999.0)
+	await get_tree().create_timer(FADE_SECONDS).timeout
+
+	if GameStateManager.state != GameStateManager.GameState.GAME_OVER:
+		_fail("состояние %d, ожидалось GAME_OVER" % int(GameStateManager.state))
+		failures += 1
+	if not get_tree().paused:
+		_fail("мир не поставлен на паузу на экране смерти")
+		failures += 1
+	var ui := world.get_node_or_null("UI")
+	if ui == null or not bool(ui.get("_death_shown")):
+		_fail("экран смерти не показан")
+		failures += 1
+	if _died_count != 1:
+		_fail("player_died сработал %d раз, ожидался 1" % _died_count)
+		failures += 1
+
+	# Вторая смерть недопустима: урон по мёртвому игроку игнорируется.
+	player.take_damage(99999.0)
+	await get_tree().process_frame
+	if _died_count != 1:
+		_fail("двойная смерть: player_died сработал повторно")
+		failures += 1
+
+	get_tree().paused = false
+	world.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return failures
+
+
+## Сейв v1 (без world_state) обязан мигрировать в v2 на загрузке.
+func _test_save_migration() -> int:
+	var v1 := {
+		"version": 1,
+		"world_seed": 321,
+		"scene_path": "res://scenes/world.tscn",
+		"playtime": 10.0,
+		"player_hp": 50.0,
+		"player_pos": [1.0, 2.0, 3.0],
+		"coins": 5,
+		"timestamp_unix": 111.0,
+	}
+	var file := FileAccess.open(SaveManager.slot_path(TEST_SLOT), FileAccess.WRITE)
+	file.store_string(JSON.stringify(v1))
+	file.close()
+	var loaded := SaveManager.load_slot(TEST_SLOT)
+	var ok: bool = int(loaded.get("version", 0)) == SaveManager.SAVE_VERSION \
+		and loaded.get("world_state", null) is Dictionary \
+		and int(loaded.get("world_seed", 0)) == 321
+	SaveManager.delete_slot(TEST_SLOT)
+	if ok:
+		return 0
+	_fail("миграция v1 → v2 не сработала: %s" % str(loaded))
+	return 1
+
+
+## Загрузка зимнего мира: сид, позиция и HP из сейва + прогретые чанки.
+func _test_pending_load_winter() -> int:
+	GameFlow.pending_load = {
+		"world_seed": 777,
+		"scene_path": "res://scenes/winter_biome.tscn",
+		"playtime": 42.0,
+		"player_hp": 55.0,
+		"player_pos": Vector3(30.0, 0.0, -20.0),
+		"coins": 0,
+		"world_state": {},
+	}
+	var winter: Node3D = WINTER_SCENE.instantiate()
+	winter.set("world_seed", 0)      # должен быть перебит сидом из сейва
+	add_child(winter)
+
+	var failures: int = 0
+	var players: Array[Node] = get_tree().get_nodes_in_group("player")
+	if players.is_empty():
+		_fail("зимний биом: игрок не заспавнен")
+		return 1
+	var player := players[0] as AdvancedPlayerController
+	if absf(player.global_position.x - 30.0) > 0.5 or absf(player.global_position.z + 20.0) > 0.5:
+		_fail("позиция игрока не восстановлена: %s" % str(player.global_position))
+		failures += 1
+	if not is_equal_approx(player.hp, 55.0):
+		_fail("HP не восстановлены: %.0f" % player.hp)
+		failures += 1
+	var streamer := winter.get_node_or_null("ChunkStreamer")
+	if streamer == null:
+		_fail("зимний биом: нет ChunkStreamer")
+		failures += 1
+	else:
+		var stats: Dictionary = streamer.call("get_stats")
+		if int(stats["chunks"]) != 25:
+			_fail("чанки не прогреты до первого кадра: %d" % int(stats["chunks"]))
+			failures += 1
+
+	winter.queue_free()
+	await get_tree().process_frame
+	return failures
+
+
+## Переходы туда-обратно: узлы чанков и мира освобождаются полностью.
+func _test_transitions_no_leaks() -> int:
+	var baseline: int = get_tree().get_node_count()
+	for i in 2:
+		var winter: Node3D = WINTER_SCENE.instantiate()
+		winter.set("world_seed", 5)
+		add_child(winter)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		winter.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	var after: int = get_tree().get_node_count()
+	if absi(after - baseline) > 20:
+		_fail("утечка узлов при переходах: %d -> %d" % [baseline, after])
+		return 1
+	return 0
+
+
+func _fail(message: String) -> void:
+	printerr("[game-loop-test] FAIL: " + message)

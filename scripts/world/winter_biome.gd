@@ -35,6 +35,11 @@ var _stats_timer: float = 0.0
 
 func _ready() -> void:
 	_seed = _resolve_seed()
+	# Загрузка из сохранения: сид нужен ДО генерации рельефа, позиция игрока
+	# применится после спавна (см. ниже).
+	var load_data: Dictionary = GameFlow.take_pending_load()
+	if not load_data.is_empty():
+		_seed = int(load_data.get("world_seed", _seed))
 	if _seed == 0:
 		_seed = randi()
 
@@ -49,7 +54,14 @@ func _ready() -> void:
 
 	_player = AdvancedPlayerController.new()
 	_player.name = "Player"
-	_player.position = Vector3(0.0, _terrain.height_at(0.0, 0.0) + 0.6, 0.0)
+	var spawn_pos := Vector3.ZERO
+	if not load_data.is_empty():
+		spawn_pos = load_data.get("player_pos", Vector3.ZERO)
+	_player.position = Vector3(
+		spawn_pos.x,
+		_terrain.height_at(spawn_pos.x, spawn_pos.z) + 0.6,
+		spawn_pos.z
+	)
 	add_child(_player)
 
 	_flicker = FireFlicker.new()
@@ -61,6 +73,12 @@ func _ready() -> void:
 	add_child(_streamer)
 	_streamer.set("fire_flicker", _flicker)
 	_streamer.setup(_terrain, _player, _seed)
+	# Прогрев без бюджета: чанки стоят ДО первого кадра — нет «падения в пустоту»
+	# при загрузке из сохранения и при первом входе в мир.
+	_streamer.tick_now()
+	if not load_data.is_empty():
+		_player.hp = float(load_data.get("player_hp", _player.hp))
+		EventBus.player_hp_changed.emit(_player.hp, _player.MAX_HP)
 
 	_snow = Snowfall.new()
 	_snow.name = "Snowfall"
@@ -129,6 +147,19 @@ func _process(delta: float) -> void:
 		int(stats["chunks"]), int(stats["instances"]), int(stats["mmi"]),
 		int(_flicker.call("active_count")), Engine.get_frames_per_second(),
 	]
+
+
+## Снимок для SaveManager/автосейва: сид полностью восстанавливает мир.
+func get_save_data() -> Dictionary:
+	return {
+		"world_seed": _seed,
+		"scene_path": "res://scenes/winter_biome.tscn",
+		"playtime": GameFlow.playtime,
+		"player_hp": _player.hp,
+		"player_pos": _player.global_position,
+		"coins": 0,
+		"world_state": {},
+	}
 
 
 func _unhandled_input(event: InputEvent) -> void:

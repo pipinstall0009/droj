@@ -148,6 +148,10 @@ func get_save_data() -> Dictionary:
 		"player_hp": player.hp,
 		"player_pos": player.global_position,
 		"coins": ui.get_coins(),
+		# Дельты мира относительно генерации (формат v2): прогресс зачистки.
+		# На загрузке НЕ применяется — враги респавнятся по сиду; поле — задел
+		# под разрушаемые объекты (removed/opened списки).
+		"world_state": { "cleared_targets": target_manager.cleared_targets },
 	}
 
 

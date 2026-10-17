@@ -11,7 +11,9 @@ extends Node
 ## ============================================================================
 
 const MAX_SLOTS: int = 5
-const SAVE_VERSION: int = 1
+## Версия 2: добавлено поле world_state (дельты мира относительно генерации).
+## Версия 1 (без world_state) при загрузке мигрируется на месте.
+const SAVE_VERSION: int = 2
 const SAVE_DIR: String = "user://saves/"
 
 signal save_completed(slot: int)
@@ -41,6 +43,7 @@ func save_slot(slot: int, data: Dictionary) -> bool:
 		"player_hp": float(data.get("player_hp", 0.0)),
 		"player_pos": [pos.x, pos.y, pos.z],
 		"coins": int(data.get("coins", 0)),
+		"world_state": data.get("world_state", {}),
 		"timestamp_unix": Time.get_unix_time_from_system(),
 	}
 	var file := FileAccess.open(slot_path(slot), FileAccess.WRITE)
@@ -72,9 +75,16 @@ func load_slot(slot: int) -> Dictionary:
 		push_error("[SaveManager] повреждённый слот %d" % slot)
 		return {}
 	var data: Dictionary = parsed
-	if int(data.get("version", -1)) != SAVE_VERSION:
-		push_error("[SaveManager] неизвестная версия сохранения в слоте %d" % slot)
+	var version: int = int(data.get("version", -1))
+	if version < 1 or version > SAVE_VERSION:
+		push_error("[SaveManager] неподдерживаемая версия сохранения в слоте %d: %d" % [slot, version])
 		return {}
+	# Миграция v1 → v2: в старых сейвах нет world_state — дополняем пустым.
+	if version < 2:
+		data["world_state"] = {}
+		data["version"] = SAVE_VERSION
+	if not (data.get("world_state", null) is Dictionary):
+		data["world_state"] = {}
 	var pos_arr: Array = data.get("player_pos", [0.0, 0.0, 0.0])
 	if pos_arr.size() == 3:
 		data["player_pos"] = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
