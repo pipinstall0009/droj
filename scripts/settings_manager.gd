@@ -16,6 +16,38 @@ const BUS_MASTER: String = "Master"
 const BUS_MUSIC: String = "Music"
 const BUS_SFX: String = "SFX"
 
+## Пресеты качества мира (единая таблица). Сцена читает их при загрузке:
+## дальность генерации/туман, радиус чанков, тени массовки, снег, MSAA.
+const QUALITY_PRESETS := {
+	"low": {
+		"view_distance": 112.0,
+		"spawn_radius": 1,
+		"msaa": 1,                 # Viewport.MSAA_2X
+		"mass_shadows": false,
+		"ssao": false,
+		"snow": 450,
+		"shadow_distance": 50.0,
+	},
+	"medium": {
+		"view_distance": 168.0,
+		"spawn_radius": 2,
+		"msaa": 2,                 # Viewport.MSAA_4X
+		"mass_shadows": true,
+		"ssao": true,
+		"snow": 900,
+		"shadow_distance": 80.0,
+	},
+	"high": {
+		"view_distance": 224.0,
+		"spawn_radius": 2,
+		"msaa": 2,
+		"mass_shadows": true,
+		"ssao": true,
+		"snow": 1200,
+		"shadow_distance": 100.0,
+	},
+}
+
 signal settings_applied
 
 var fullscreen: bool = false
@@ -24,6 +56,8 @@ var volume_master: float = 80.0   # проценты 0..100
 var volume_music: float = 70.0
 var volume_sfx: float = 85.0
 var keybinds: Dictionary = {}     # action -> physical_keycode (int)
+## Пресет качества мира: "low" | "medium" | "high".
+var quality: String = "medium"
 
 
 func _ready() -> void:
@@ -84,9 +118,26 @@ func get_key_name(action: String) -> String:
 	return "—"
 
 
+## Сменить пресет качества. MSAA применяется сразу к текущему вьюпорту,
+## дальность/туман/снег — при следующей загрузке мира (их читает сцена).
+func set_quality(preset: String) -> void:
+	if not QUALITY_PRESETS.has(preset):
+		return
+	quality = preset
+	apply_quality()
+	save_settings()
+	settings_applied.emit()
+
+
+## Профиль текущего пресета (или medium, если запись битая).
+func get_quality_profile() -> Dictionary:
+	return QUALITY_PRESETS.get(quality, QUALITY_PRESETS["medium"])
+
+
 func reset_to_defaults() -> void:
 	fullscreen = false
 	vsync = true
+	quality = "medium"
 	volume_master = 80.0
 	volume_music = 70.0
 	volume_sfx = 85.0
@@ -102,7 +153,17 @@ func apply_all() -> void:
 	apply_vsync()
 	apply_volumes()
 	apply_keybinds()
+	apply_quality()
 	settings_applied.emit()
+
+
+## MSAA/TAA — общие для всех сцен: настраиваем корневой вьюпорт.
+## (Остальные параметры пресета сцена читает сама при загрузке.)
+func apply_quality() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.msaa_3d = int(get_quality_profile()["msaa"])
+		vp.use_taa = false
 
 
 # ------------------------------------------------------------------ применение
@@ -153,6 +214,7 @@ func save_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("graphics", "fullscreen", fullscreen)
 	config.set_value("graphics", "vsync", vsync)
+	config.set_value("graphics", "quality", quality)
 	config.set_value("audio", "master", volume_master)
 	config.set_value("audio", "music", volume_music)
 	config.set_value("audio", "sfx", volume_sfx)
@@ -166,6 +228,9 @@ func load_settings() -> void:
 		return  # поля уже в дефолтах
 	fullscreen = bool(config.get_value("graphics", "fullscreen", false))
 	vsync = bool(config.get_value("graphics", "vsync", true))
+	quality = str(config.get_value("graphics", "quality", "medium"))
+	if not QUALITY_PRESETS.has(quality):
+		quality = "medium"
 	volume_master = clampf(float(config.get_value("audio", "master", 80.0)), 0.0, 100.0)
 	volume_music = clampf(float(config.get_value("audio", "music", 70.0)), 0.0, 100.0)
 	volume_sfx = clampf(float(config.get_value("audio", "sfx", 85.0)), 0.0, 100.0)

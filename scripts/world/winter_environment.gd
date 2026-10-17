@@ -32,7 +32,10 @@ const FOG_HEIGHT := 4.0
 const FOG_HEIGHT_DENSITY := 0.35
 
 ## Собирает окружение в parent: WorldEnvironment + луна + виньетка.
-func configure(parent: Node3D, view_distance: float) -> void:
+## profile — пресет качества (SettingsManager.QUALITY_PRESETS): от него зависят
+## плотность тумана, SSAO и дальность теней луны. MSAA/TAA настраивает
+## SettingsManager (это свойство корневого вьюпорта, не сцены).
+func configure(parent: Node3D, view_distance: float, profile: Dictionary = {}) -> void:
 	var env_node := WorldEnvironment.new()
 	env_node.name = "WinterEnvironment"
 	var env := Environment.new()
@@ -81,8 +84,8 @@ func configure(parent: Node3D, view_distance: float) -> void:
 	env.fog_height_density = FOG_HEIGHT_DENSITY
 	env.fog_sky_affect = 0.0
 
-	# --- SSAO: глубина на стыках low-poly-геометрии.
-	env.ssao_enabled = true
+	# --- SSAO: глубина на стыках low-poly (в low-пресете выключено).
+	env.ssao_enabled = bool(profile.get("ssao", true))
 	env.ssao_radius = SSAO_RADIUS
 	env.ssao_intensity = SSAO_INTENSITY
 	env.ssao_power = 1.6
@@ -111,16 +114,9 @@ func configure(parent: Node3D, view_distance: float) -> void:
 	moon.light_energy = MOON_ENERGY
 	moon.shadow_enabled = true
 	moon.shadow_blur = 1.0
-	moon.directional_shadow_max_distance = SHADOW_MAX_DISTANCE
+	moon.directional_shadow_max_distance = float(profile.get("shadow_distance", SHADOW_MAX_DISTANCE))
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	parent.add_child(moon)
-
-	# --- MSAA 4x вместо TAA: у плоских цветов TAA мылит силуэты и даёт
-	# «призраков» на движущихся елях; MSAA чище и честнее для low-poly.
-	var vp := parent.get_viewport()
-	if vp != null:
-		vp.msaa_3d = Viewport.MSAA_4X
-		vp.use_taa = false
 
 	_add_vignette(parent)
 

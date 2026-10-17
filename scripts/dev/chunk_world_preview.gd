@@ -28,7 +28,9 @@ func _ready() -> void:
 	add_child(_terrain)
 	_terrain.generate(WORLD_SEED)
 
-	WinterEnvironment.new().configure(self, VIEW_DISTANCE)
+	var profile: Dictionary = SettingsManager.get_quality_profile()
+	var view_distance: float = float(profile.get("view_distance", VIEW_DISTANCE))
+	WinterEnvironment.new().configure(self, view_distance, profile)
 
 	_player = AdvancedPlayerController.new()
 	_player.name = "Player"
@@ -43,11 +45,15 @@ func _ready() -> void:
 	_streamer.name = "ChunkStreamer"
 	add_child(_streamer)
 	_streamer.set("fire_flicker", _flicker)
+	_streamer.set("spawn_radius_chunks", int(profile.get("spawn_radius", 2)))
+	_streamer.set("despawn_radius_chunks", int(profile.get("spawn_radius", 2)) + 1)
+	_streamer.set("mass_shadows", bool(profile.get("mass_shadows", true)))
 	_streamer.setup(_terrain, _player, WORLD_SEED)
 
 	var snow: GPUParticles3D = Snowfall.new()
 	snow.name = "Snowfall"
 	add_child(snow)
+	snow.amount = int(profile.get("snow", 900))
 	snow.attach_to(_player)
 
 	_build_hint_ui()

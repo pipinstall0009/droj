@@ -17,11 +17,14 @@ const ACTION_TITLES := {
 	"dash": "Рывок",
 	"restart": "Перезапуск",
 }
+## Порядок пресетов качества для выпадающего списка.
+const QUALITY_ORDER: Array[String] = ["low", "medium", "high"]
 
 var _capturing_action: String = ""
 var _key_buttons: Dictionary = {}
 var _fullscreen_toggle: CheckButton
 var _vsync_toggle: CheckButton
+var _quality_option: OptionButton
 
 
 func _ready() -> void:
@@ -73,6 +76,26 @@ func _build_ui() -> void:
 	_vsync_toggle.button_pressed = SettingsManager.vsync
 	_vsync_toggle.toggled.connect(SettingsManager.set_vsync)
 	box.add_child(_vsync_toggle)
+
+	# Качество мира: дальность/туман/снег/тени — читаются сценой при загрузке.
+	var quality_row := HBoxContainer.new()
+	quality_row.add_theme_constant_override("separation", 16)
+	quality_row.add_child(_row_label("Качество мира"))
+	_quality_option = OptionButton.new()
+	_quality_option.custom_minimum_size = Vector2(200, 36)
+	_quality_option.add_item("Низкое", 0)
+	_quality_option.add_item("Среднее", 1)
+	_quality_option.add_item("Высокое", 2)
+	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.quality), 0, 2)
+	_quality_option.item_selected.connect(_on_quality_selected)
+	quality_row.add_child(_quality_option)
+	box.add_child(quality_row)
+
+	var quality_hint := Label.new()
+	quality_hint.text = "Дальность, туман и снег применятся при следующей загрузке мира"
+	quality_hint.add_theme_font_size_override("font_size", 14)
+	quality_hint.add_theme_color_override("font_color", Color(0.55, 0.58, 0.65))
+	box.add_child(quality_hint)
 
 	# --- Звук.
 	box.add_child(_section_label("ЗВУК"))
@@ -166,6 +189,7 @@ func _on_reset() -> void:
 	SettingsManager.reset_to_defaults()
 	_fullscreen_toggle.button_pressed = SettingsManager.fullscreen
 	_vsync_toggle.button_pressed = SettingsManager.vsync
+	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.quality), 0, 2)
 	for action in _key_buttons.keys():
 		(_key_buttons[action] as Button).text = SettingsManager.get_key_name(str(action))
 
@@ -181,6 +205,10 @@ func _input(event: InputEvent) -> void:
 		if keycode != KEY_ESCAPE:
 			SettingsManager.set_keybinding(action, keycode)
 		_refresh_keybinds()
+
+
+func _on_quality_selected(index: int) -> void:
+	SettingsManager.set_quality(QUALITY_ORDER[clampi(index, 0, QUALITY_ORDER.size() - 1)])
 
 
 func _menu_button(text: String) -> Button:

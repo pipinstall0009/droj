@@ -14,6 +14,7 @@ func _ready() -> void:
 	failures += _test_keybinding()
 	failures += _test_volumes()
 	failures += _test_pending_load()
+	failures += _test_quality_presets()
 
 	if failures == 0:
 		print("[meta-test] PASS: save roundtrip, slot list, keybind, volume, pending load")
@@ -86,6 +87,29 @@ func _test_volumes() -> int:
 		printerr("[meta-test] FAIL: громкость 50%% дала %.2f dB, ожидалось %.2f" % [actual, expected])
 		return 1
 	return 0
+
+
+## Пресеты качества: таблица + применение MSAA к корневому вьюпорту.
+func _test_quality_presets() -> int:
+	var failures: int = 0
+	SettingsManager.set_quality("low")
+	var low: Dictionary = SettingsManager.get_quality_profile()
+	if not is_equal_approx(float(low["view_distance"]), 112.0):
+		printerr("[meta-test] FAIL: low-view_distance = %s" % str(low["view_distance"]))
+		failures += 1
+	var vp := get_viewport()
+	if vp == null or vp.msaa_3d != Viewport.MSAA_2X:
+		printerr("[meta-test] FAIL: low-пресет не выставил MSAA 2x")
+		failures += 1
+	SettingsManager.set_quality("medium")
+	var medium: Dictionary = SettingsManager.get_quality_profile()
+	if not is_equal_approx(float(medium["view_distance"]), 168.0):
+		printerr("[meta-test] FAIL: medium-view_distance = %s" % str(medium["view_distance"]))
+		failures += 1
+	if vp != null and vp.msaa_3d != Viewport.MSAA_4X:
+		printerr("[meta-test] FAIL: medium-пресет не выставил MSAA 4x")
+		failures += 1
+	return failures
 
 
 ## Рука передачи загрузки: забрали — и буфер опустел.

@@ -59,6 +59,8 @@ var world_seed: int = 0
 @export var frame_budget_ms: float = 3.0
 ## Число меш-вариантов для массовых типов (вариация цвета/формы).
 @export var mass_variants: int = 3
+## Тени массовки (деревья/камни): в low-пресете выключаются ради FPS.
+var mass_shadows: bool = true
 
 var _terrain: Node3D = null
 var _player: Node3D = null
@@ -290,6 +292,8 @@ func _batch_mass(chunk: Node3D, script: GDScript, type_index: int,
 			mmi.name = "MM_%s_v%d_p%d" % [script.resource_path.get_file().get_basename(), int(variant), part_index]
 			mmi.multimesh = mm
 			mmi.material_override = part["material"]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mass_shadows \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = _view_distance()
 			mmi.visibility_range_end_margin = 12.0
 			chunk.add_child(mmi)

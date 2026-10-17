@@ -22,11 +22,14 @@ var _died_count: int = 0
 
 
 func _ready() -> void:
+	# Тесты сами задают предусловия: пресет качества — средний.
+	SettingsManager.set_quality("medium")
 	EventBus.player_died.connect(_on_player_died)
 	var failures: int = 0
 	failures += await _test_death_screen()
 	failures += _test_save_migration()
 	failures += await _test_pending_load_winter()
+	failures += await _test_quality_low_winter()
 	failures += await _test_transitions_no_leaks()
 	SaveManager.delete_slot(TEST_SLOT)
 
@@ -150,6 +153,28 @@ func _test_pending_load_winter() -> int:
 
 	winter.queue_free()
 	await get_tree().process_frame
+	return failures
+
+
+## Пресет low: радиус чанков 1 → 3×3 = 9 чанков вокруг игрока.
+func _test_quality_low_winter() -> int:
+	SettingsManager.set_quality("low")
+	var winter: Node3D = WINTER_SCENE.instantiate()
+	winter.set("world_seed", 11)
+	add_child(winter)
+	var failures: int = 0
+	var streamer := winter.get_node_or_null("ChunkStreamer")
+	if streamer == null:
+		_fail("low-пресет: нет ChunkStreamer")
+		failures += 1
+	else:
+		var stats: Dictionary = streamer.call("get_stats")
+		if int(stats["chunks"]) != 9:
+			_fail("low-пресет: чанков %d, ожидалось 9" % int(stats["chunks"]))
+			failures += 1
+	winter.queue_free()
+	await get_tree().process_frame
+	SettingsManager.set_quality("medium")
 	return failures
 
 

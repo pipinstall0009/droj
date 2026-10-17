@@ -19,6 +19,8 @@ const PLAYER_FLOOR_TOLERANCE: float = 1.0
 
 
 func _ready() -> void:
+	# Предусловие: средний пресет (иначе число чанков зависит от настроек).
+	SettingsManager.set_quality("medium")
 	var biome: Node3D = WINTER_SCENE.instantiate()
 	biome.set("world_seed", SEED)
 	add_child(biome)
