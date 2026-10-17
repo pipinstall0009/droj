@@ -27,6 +27,8 @@ func _process(_delta: float) -> void:
 
 
 func _ready() -> void:
+	# Кадры должны считаться и на паузе конца игры (проверка живости цикла).
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var failures: int = 0
 	_world = WORLD_SCENE.instantiate()
 	_world.set("world_seed", SEED)
@@ -50,6 +52,24 @@ func _ready() -> void:
 	if GameStateManager.state != GameStateManager.GameState.GAME_OVER:
 		printerr("[win-test] FAIL: состояние %s, ожидалось GAME_OVER" % int(GameStateManager.state))
 		failures += 1
+
+	# Экран победы: мир на паузе, кнопки «Заново» и «В главное меню».
+	if not get_tree().paused:
+		printerr("[win-test] FAIL: мир не поставлен на паузу на экране победы")
+		failures += 1
+	var ui := _world.get_node_or_null("UI")
+	if ui == null or not bool(ui.get("_end_screen_shown")):
+		printerr("[win-test] FAIL: экран победы не показан")
+		failures += 1
+	else:
+		var restart_btn := ui.get("_end_btn_restart") as Button
+		var menu_btn := ui.get("_end_btn_menu") as Button
+		if restart_btn == null or not restart_btn.visible:
+			printerr("[win-test] FAIL: на экране победы нет кнопки Заново")
+			failures += 1
+		if menu_btn == null or not menu_btn.visible:
+			printerr("[win-test] FAIL: на экране победы нет кнопки В главное меню")
+			failures += 1
 
 	if Engine.time_scale < 0.99:
 		printerr("[win-test] FAIL: time_scale застрял на %.3f" % Engine.time_scale)
