@@ -1,0 +1,74 @@
+extends Node3D
+## ============================================================================
+## ПРЕВЬЮ ЧАНКОВОГО МИРА (часть 2 из 3).
+## Рельеф + игрок + потоковая подгрузка чанков вокруг него.
+## Свет и туман — часть 3; здесь временная луна, чтобы видеть сцену.
+## Запуск: godot --path . res://scenes/dev/chunk_world_preview.tscn
+## ============================================================================
+
+const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
+const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
+
+const WORLD_SEED: int = 777001
+
+var _terrain: Node3D
+var _player: AdvancedPlayerController
+var _streamer: Node3D
+var _stats_label: Label
+var _stats_timer: float = 0.0
+
+
+func _ready() -> void:
+	_terrain = WinterTerrain.new()
+	_terrain.name = "Terrain"
+	add_child(_terrain)
+	_terrain.generate(WORLD_SEED)
+
+	_player = AdvancedPlayerController.new()
+	_player.name = "Player"
+	_player.position = Vector3(0.0, _terrain.height_at(0.0, 0.0) + 0.6, 0.0)
+	add_child(_player)
+
+	_streamer = ChunkStreamer.new()
+	_streamer.name = "ChunkStreamer"
+	add_child(_streamer)
+	_streamer.setup(_terrain, _player, WORLD_SEED)
+
+	_build_hint_ui()
+	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
+
+
+func _build_hint_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+
+	var hint := Label.new()
+	hint.text = "ЧАНКОВЫЙ МИР 500×500 · WASD — идти · Мышь — обзор · Ctrl+R — заново"
+	hint.position = Vector2(24.0, 18.0)
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	hint.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.9))
+	hint.add_theme_constant_override("outline_size", 4)
+	layer.add_child(hint)
+
+	_stats_label = Label.new()
+	_stats_label.position = Vector2(24.0, 48.0)
+	_stats_label.add_theme_font_size_override("font_size", 16)
+	_stats_label.add_theme_color_override("font_color", Color(0.72, 0.82, 0.95))
+	_stats_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.9))
+	_stats_label.add_theme_constant_override("outline_size", 3)
+	layer.add_child(_stats_label)
+
+	add_child(layer)
+
+
+func _process(delta: float) -> void:
+	_stats_timer -= delta
+	if _stats_timer > 0.0:
+		return
+	_stats_timer = 0.5
+	var stats: Dictionary = _streamer.get_stats()
+	_stats_label.text = "чанков: %d · объектов: %d · MultiMesh: %d · FPS: %d" % [
+		int(stats["chunks"]), int(stats["instances"]), int(stats["mmi"]),
+		Engine.get_frames_per_second(),
+	]

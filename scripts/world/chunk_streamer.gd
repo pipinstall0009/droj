@@ -1,0 +1,319 @@
+extends Node3D
+## ============================================================================
+## CHUNK STREAMER — потоковая подгрузка процедурных чанков вокруг игрока.
+## Часть 2 из 3: чанки + MultiMesh. Свет/туман — часть 3.
+##
+## Решения и их обоснование:
+##   • Это УЗЕЛ СЦЕНЫ, а не autoload: стримеру нужны рельеф и игрок конкретной
+##     сцены; autoload переживал бы смену сцен и требовал бы пересоздания,
+##     а в тестах его пришлось бы глушить вручную.
+##   • Чанк 56 м: 9×9 чанков на мир 500 м; вокруг игрока 5×5 = 25 чанков.
+##   • Сид чанка = hash(мир, cx, cz) — мир полностью воспроизводим из одного
+##     числа; каждый объект получает свой сид от общего rng чанка.
+##   • Гистерезис: спавн в радиусе 2 чанков, удаление дальше 3 — на границе
+##     чанки не мигают.
+##   • Генерация размазана по кадрам бюджетом (по умолчанию 3 мс): создание
+##     узлов и материалов обязано идти в главном потоке, поэтому не Thread,
+##     а очередь «ближайшие первыми» + бюджет на кадр.
+##   • Массовые типы (ели, камни) — MultiMesh по типу НА ЧАНК: жизненный цикл
+##     чанка простой (спавн/даун = create/free), без склейки между чанками;
+##     25 чанков × 6 MultiMesh = ~150 draw calls на массовку — приемлемо.
+##   • Вариация цвета в MultiMesh — 3 готовых меш-варианта на тип (разные
+##     сиды → разные цвета/формы), без кастомного шейдера INSTANCE_CUSTOM:
+##     плоские цвета палитры и так работают, шейдер дал бы лишний риск.
+## ============================================================================
+
+const TreeGenerator := preload("res://scripts/world/props/tree_generator.gd")
+const HouseGenerator := preload("res://scripts/world/props/house_generator.gd")
+const RockGenerator := preload("res://scripts/world/props/rock_generator.gd")
+const CrateGenerator := preload("res://scripts/world/props/crate_generator.gd")
+const CampfireGenerator := preload("res://scripts/world/props/campfire_generator.gd")
+
+const WORLD_SIZE: float = 500.0
+
+## Массовые типы: батчатся в MultiMesh (по одному MMI на часть на вариант).
+const MASS_TYPES: Array[Dictionary] = [
+	{ "script": TreeGenerator, "count": 14 },
+	{ "script": RockGenerator, "count": 10 },
+]
+## Уникальные типы: отдельные инстансы из того же сида чанка.
+const UNIQUE_TYPES: Array[Dictionary] = [
+	{ "script": HouseGenerator, "count": 1 },
+	{ "script": CampfireGenerator, "count": 1 },
+	{ "script": CrateGenerator, "count": 1 },
+]
+
+## Сетка занятости внутри чанка: одна ячейка — один объект.
+const GRID_CELLS: int = 7          # 7×7 ячеек по 8 м в чанке 56 м
+
+var world_seed: int = 0
+@export var chunk_size: float = 56.0
+## Радиус спавна в чанках (2 → 5×5 вокруг игрока).
+@export var spawn_radius_chunks: int = 2
+## Радиус удаления в чанках (гистерезис: строго больше радиуса спавна).
+@export var despawn_radius_chunks: int = 3
+## Бюджет генерации на кадр, мс (больше — быстрее прогрев, но крупнее фризы).
+@export var frame_budget_ms: float = 3.0
+## Число меш-вариантов для массовых типов (вариация цвета/формы).
+@export var mass_variants: int = 3
+
+var _terrain: Node3D = null
+var _player: Node3D = null
+var _chunks: Dictionary = {}         # Vector2i -> Node3D
+var _chunk_stats: Dictionary = {}    # Vector2i -> { instances, mmi }
+var _queue: Array[Vector2i] = []
+var _prototypes: Dictionary = {}     # "type_variant" -> Array частей
+
+var _chunks_per_axis: int = 0
+var _cell_size: float = 8.0
+
+
+## Подключить стример: рельеф (height_at), игрок, сид мира.
+func setup(terrain: Node3D, player: Node3D, seed_value: int) -> void:
+	_terrain = terrain
+	_player = player
+	world_seed = seed_value
+	_chunks_per_axis = int(ceil(WORLD_SIZE / chunk_size))
+	_cell_size = chunk_size / float(GRID_CELLS)
+
+
+func _process(_delta: float) -> void:
+	_update_streaming()
+
+
+## Принудительно достроить все чанки без бюджета (тесты / прогрев).
+func tick_now() -> void:
+	_update_streaming()
+	while not _queue.is_empty():
+		_build_chunk(_queue.pop_front())
+
+
+func get_stats() -> Dictionary:
+	var instances: int = 0
+	var mmi: int = 0
+	for cell in _chunk_stats.keys():
+		instances += int(_chunk_stats[cell]["instances"])
+		mmi += int(_chunk_stats[cell]["mmi"])
+	return { "chunks": _chunks.size(), "instances": instances, "mmi": mmi }
+
+
+func get_chunk(cell: Vector2i) -> Node3D:
+	return _chunks.get(cell) as Node3D
+
+
+# ------------------------------------------------------------------ потоковая логика
+
+func _update_streaming() -> void:
+	if _player == null or _terrain == null or _chunks_per_axis <= 0:
+		return
+	var center := _player_chunk()
+
+	# Удаление дальних чанков (порог строго больше порога спавна — гистерезис).
+	for cell in _chunks.keys():
+		if _chebyshev(cell, center) > despawn_radius_chunks:
+			(_chunks[cell] as Node3D).queue_free()
+			_chunks.erase(cell)
+			_chunk_stats.erase(cell)
+
+	# Очередь недостающих чанков — ближайшие первыми.
+	var needed: Array[Vector2i] = []
+	for cx in range(maxi(center.x - spawn_radius_chunks, 0), mini(center.x + spawn_radius_chunks, _chunks_per_axis - 1) + 1):
+		for cz in range(maxi(center.y - spawn_radius_chunks, 0), mini(center.y + spawn_radius_chunks, _chunks_per_axis - 1) + 1):
+			var cell := Vector2i(cx, cz)
+			if not _chunks.has(cell) and not _queue.has(cell):
+				needed.append(cell)
+	needed.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return _chebyshev(a, center) < _chebyshev(b, center)
+	)
+	_queue.append_array(needed)
+
+	# Генерация с бюджетом на кадр: без фризов на подгрузке.
+	var started: int = Time.get_ticks_usec()
+	var budget_usec: int = int(frame_budget_ms * 1000.0)
+	while not _queue.is_empty():
+		_build_chunk(_queue.pop_front())
+		if Time.get_ticks_usec() - started > budget_usec:
+			break
+
+
+func _player_chunk() -> Vector2i:
+	var half: float = WORLD_SIZE * 0.5
+	var cell := Vector2i(
+		floori((_player.global_position.x + half) / chunk_size),
+		floori((_player.global_position.z + half) / chunk_size)
+	)
+	return Vector2i(
+		clampi(cell.x, 0, _chunks_per_axis - 1),
+		clampi(cell.y, 0, _chunks_per_axis - 1)
+	)
+
+
+func _chebyshev(a: Vector2i, b: Vector2i) -> int:
+	return maxi(absi(a.x - b.x), absi(a.y - b.y))
+
+
+## Детерминированный сид чанка из мирового сида и координат.
+func _chunk_seed(cell: Vector2i) -> int:
+	var h: int = world_seed + 0x9E3779B9
+	h = h ^ (cell.x * 73856093)
+	h = h ^ (cell.y * 19349663)
+	return h & 0x7FFFFFFF
+
+
+# ------------------------------------------------------------------ сборка чанка
+
+func _build_chunk(cell: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _chunk_seed(cell)
+	var origin := Vector3(
+		cell.x * chunk_size - WORLD_SIZE * 0.5,
+		0.0,
+		cell.y * chunk_size - WORLD_SIZE * 0.5
+	)
+	var occupied: Dictionary = {}
+
+	var chunk := Node3D.new()
+	chunk.name = "Chunk_%d_%d" % [cell.x, cell.y]
+	add_child(chunk)
+
+	var instances: int = 0
+	var mmi_count: int = 0
+
+	# --- Массовые типы: placements копим, потом батчим в MultiMesh по вариантам.
+	for type_index in MASS_TYPES.size():
+		var def: Dictionary = MASS_TYPES[type_index]
+		var placements: Array = []
+		for i in int(def["count"]):
+			var spot: Variant = _take_cell(rng, occupied)
+			if spot == null:
+				break
+			var local: Vector3 = spot
+			var world_xz := Vector3(origin.x + local.x, 0.0, origin.z + local.z)
+			placements.append({
+				"pos": Vector3(world_xz.x, _terrain.height_at(world_xz.x, world_xz.z), world_xz.z),
+				"yaw": rng.randf() * TAU,
+				"scale": rng.randf_range(0.85, 1.2),
+				"variant": rng.randi_range(0, mass_variants - 1),
+			})
+		mmi_count += _batch_mass(chunk, def["script"], type_index, placements, rng)
+		instances += placements.size()
+
+	# --- Уникальные типы: отдельные инстансы.
+	for type_index in UNIQUE_TYPES.size():
+		var def: Dictionary = UNIQUE_TYPES[type_index]
+		for i in int(def["count"]):
+			var spot: Variant = _take_cell(rng, occupied)
+			if spot == null:
+				break
+			var world_xz := Vector3(origin.x + spot.x, 0.0, origin.z + spot.z)
+			var gen: Node3D = def["script"].new()
+			# Имя детерминированное: без него Godot нумерует узлы глобальным
+			# счётчиком и дерево чанка перестаёт быть воспроизводимым.
+			gen.name = "Prop_%d_%d" % [type_index, i]
+			gen.setup(rng.randi())
+			if def["script"] == CrateGenerator:
+				gen.set("variant", &"barrel" if rng.randf() < 0.35 else &"crate")
+			gen.build()
+			gen.position = Vector3(world_xz.x, _terrain.height_at(world_xz.x, world_xz.z), world_xz.z)
+			gen.rotation.y = rng.randf() * TAU
+			var view_end: float = _view_distance() + 30.0
+			for mi in gen.find_children("*", "MeshInstance3D", true, false):
+				(mi as MeshInstance3D).visibility_range_end = view_end
+				(mi as MeshInstance3D).visibility_range_end_margin = 12.0
+			chunk.add_child(gen)
+			instances += 1
+
+	_chunks[cell] = chunk
+	_chunk_stats[cell] = { "instances": instances, "mmi": mmi_count }
+
+
+## Одна свободная ячейка 8×8 м: возвращает локальную позицию в чанке или null.
+func _take_cell(rng: RandomNumberGenerator, occupied: Dictionary) -> Variant:
+	for attempt in 24:
+		var cx: int = rng.randi_range(0, GRID_CELLS - 1)
+		var cz: int = rng.randi_range(0, GRID_CELLS - 1)
+		var key := Vector2i(cx, cz)
+		if occupied.has(key):
+			continue
+		occupied[key] = true
+		return Vector3(
+			(float(cx) + 0.5) * _cell_size + rng.randf_range(-2.2, 2.2),
+			0.0,
+			(float(cz) + 0.5) * _cell_size + rng.randf_range(-2.2, 2.2)
+		)
+	return null
+
+
+## Батчинг массового типа в MultiMesh: по одному MMI на часть/вариант.
+## Возвращает число созданных MultiMeshInstance3D.
+func _batch_mass(chunk: Node3D, script: GDScript, type_index: int,
+		placements: Array, rng: RandomNumberGenerator) -> int:
+	var by_variant: Dictionary = {}
+	for placement in placements:
+		var v: int = int(placement["variant"])
+		if not by_variant.has(v):
+			by_variant[v] = []
+		by_variant[v].append(placement)
+
+	var created: int = 0
+	for variant in by_variant.keys():
+		var subset: Array = by_variant[variant]
+		var parts: Array = _get_prototype(script, type_index, int(variant))
+		for part_index in parts.size():
+			var part: Dictionary = parts[part_index]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part["mesh"]
+			mm.instance_count = subset.size()
+			for i in subset.size():
+				var basis := Basis(Vector3.UP, subset[i]["yaw"]).scaled(Vector3.ONE * float(subset[i]["scale"]))
+				mm.set_instance_transform(i, Transform3D(basis, subset[i]["pos"]) * (part["local"] as Transform3D))
+			var mmi := MultiMeshInstance3D.new()
+			# Имя обязано быть уникальным (вариант + индекс части): дубликаты
+			# Godot переименовывает глобальным счётчиком, и дерево перестаёт
+			# быть детерминированным (@MultiMeshInstance3D@N).
+			mmi.name = "MM_%s_v%d_p%d" % [script.resource_path.get_file().get_basename(), int(variant), part_index]
+			mmi.multimesh = mm
+			mmi.material_override = part["material"]
+			mmi.visibility_range_end = _view_distance()
+			mmi.visibility_range_end_margin = 12.0
+			chunk.add_child(mmi)
+			created += 1
+	return created
+
+
+## Прототип типа/варианта: части (меш + локальный трансформ + материал).
+## Строится один раз на тип и переиспользуется всеми чанками.
+func _get_prototype(script: GDScript, type_index: int, variant: int) -> Array:
+	var key := "%d_%d" % [type_index, variant]
+	if _prototypes.has(key):
+		return _prototypes[key]
+	var gen: Node3D = script.new()
+	gen.setup(world_seed * 131 + type_index * 17 + variant * 1013)
+	gen.build()
+	var parts: Array = []
+	_collect_parts(gen, Transform3D.IDENTITY, parts)
+	gen.free()
+	_prototypes[key] = parts
+	return parts
+
+
+func _collect_parts(node: Node, xform: Transform3D, parts: Array) -> void:
+	for child in node.get_children():
+		var child_xform := xform
+		if child is Node3D:
+			child_xform = xform * (child as Node3D).transform
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			parts.append({
+				"mesh": mi.mesh,
+				"local": child_xform,
+				"material": mi.material_override,
+			})
+		_collect_parts(child, child_xform, parts)
+
+
+## Дистанция видимости: чуть больше радиуса спавна, чтобы чанки не «пропадали»
+## на глазах; дальний туман (часть 3) скроет границу подгрузки.
+func _view_distance() -> float:
+	return float(spawn_radius_chunks + 1) * chunk_size
