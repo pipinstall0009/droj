@@ -21,11 +21,11 @@ const ATTACK_HALF_ANGLE := deg_to_rad(65.0)
 # Магнитный доводчик разворота перед ударом (Strike Magnetism).
 const MAGNET_RADIUS := 4.0
 
-# --- Combat Juice (Hitstop + Screen Flash) ---
-const HITSTOP_BASE_DURATION: float = 0.06
-const HITSTOP_COMBO_MULTIPLIER: float = 1.3  # Each combo step increases hitstop
-const SCREEN_FLASH_DURATION: float = 0.08
-const SCREEN_FLASH_INTENSITY: float = 0.3
+# --- Combat Juice ---
+# Hit-Stop: единственный источник — автослушатель GameManager на шине
+# (EventBus.player_strike_landed -> apply_hitstop(0.08, 0.08) за каждое
+# попадание). Прямой вызов отсюда убран: он дублировал слушателя, и фриз
+# задавался дважды (Priority Stack склеивал, но код врал о единственности).
 
 var combo_step := 0
 var attack_ready_cd := 0.0
@@ -105,7 +105,6 @@ func resolve_hits() -> void:
 	var forward := _player.get_facing_direction()
 	var origin := _player.get_player_position()
 	var hit_any := false
-	var total_damage := 0.0
 	for node in _player.get_tree().get_nodes_in_group("enemies"):
 		if node is not Enemy:
 			continue
@@ -120,7 +119,6 @@ func resolve_hits() -> void:
 		if dist > 0.01 and forward.angle_to(to_enemy / dist) > ATTACK_HALF_ANGLE:
 			continue
 		var damage: float = BASE_DAMAGE[combo_step - 1]
-		total_damage += damage
 		enemy.take_damage(
 			damage,
 			origin,
@@ -134,9 +132,9 @@ func resolve_hits() -> void:
 		EventBus.player_strike_landed.emit(enemy, damage)
 		hit_any = true
 	
-	# Apply combo-based hitstop after all hits
+	# Camera impulse / combat feedback after all hits
 	if hit_any:
-		_apply_combat_juice(total_damage)
+		_apply_combat_juice()
 
 
 ## Магнитный доводчик разворота (Strike Magnetism): перед ударом цель yaw
@@ -169,17 +167,10 @@ func execute_strike_magnetism() -> void:
 			_player.apply_facing_yaw(atan2(-dir_to_target.x, -dir_to_target.z))
 		BugTracker.step("Strike magnetism locked onto '%s' at %.1f m." % [best_enemy.name, best_dist])
 
-## Применяет «сочность» боя: вариативный hitstop + визуальная обратная связь.
-func _apply_combat_juice(total_damage: float) -> void:
-	# Combo-based hitstop: deeper freeze for higher combos
-	var combo_multiplier: float = 1.0 + (combo_step - 1) * HITSTOP_COMBO_MULTIPLIER
-	var hitstop_duration: float = HITSTOP_BASE_DURATION * combo_multiplier
-	# Scale hitstop by damage for more impact on heavy hits
-	hitstop_duration *= clampf(total_damage / 50.0, 0.5, 2.0)
-	# Trigger hitstop through GameManager
-	if is_instance_valid(GameManager):
-		GameManager.apply_hitstop(hitstop_duration, clampf(0.15 - (combo_step * 0.03), 0.05, 0.15))
-	
+## Применяет «сочность» боя: визуальная обратная связь (camera impulse).
+## Hit-Stop сюда не входит: единственный источник фриза — автослушатель
+## GameManager на EventBus.player_strike_landed (см. комментарий у констант).
+func _apply_combat_juice() -> void:
 	# Camera impulse scales with combo
 	if is_instance_valid(EventBus):
 		var impulse_strength: float = 0.3 + (combo_step * 0.15)

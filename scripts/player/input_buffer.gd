@@ -30,20 +30,24 @@ func purge_stale_commands() -> void:
 
 
 ## Выбирает команду с наивысшим приоритетом: DASH > ATTACK.
-## Возвращает "" если буфер пуст. Очищает буфер при потреблении команды.
+## Возвращает "" если буфер пуст. Потреблённая команда удаляется, остальные
+## (например, отложенные клики) ждут следующего потребления или TTL-очистки.
 func consume_command() -> String:
 	if _buffer.is_empty():
 		return ""
 	var result := ""
-	for cmd in _buffer:
-		var action := str(cmd["action"])
+	var consumed_index := -1
+	for i in _buffer.size():
+		var action := str(_buffer[i]["action"])
 		if action == COMMAND_DASH:
 			result = COMMAND_DASH
+			consumed_index = i
 			break
 		if result == "" and action == COMMAND_ATTACK:
 			result = COMMAND_ATTACK
+			consumed_index = i
 	if result != "":
-		_buffer.clear()
+		_buffer.remove_at(consumed_index)
 	return result
 
 
