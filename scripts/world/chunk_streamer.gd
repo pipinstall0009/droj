@@ -30,20 +30,22 @@ const CrateGenerator := preload("res://scripts/world/props/crate_generator.gd")
 const CampfireGenerator := preload("res://scripts/world/props/campfire_generator.gd")
 const LanternGenerator := preload("res://scripts/world/props/lantern_generator.gd")
 const Palette := preload("res://scripts/world/props/palette.gd")
+const BiomeMap := preload("res://scripts/world/biome_map.gd")
 
 const WORLD_SIZE: float = 500.0
 
 ## Массовые типы: батчатся в MultiMesh (по одному MMI на часть на вариант).
+## Количество берётся из профиля биома чанка по ключу "key" (0 — тип не спавнится).
 const MASS_TYPES: Array[Dictionary] = [
-	{ "script": TreeGenerator, "count": 14 },
-	{ "script": RockGenerator, "count": 10 },
+	{ "script": TreeGenerator, "key": "trees" },
+	{ "script": RockGenerator, "key": "rocks" },
 ]
 ## Уникальные типы: отдельные инстансы из того же сида чанка.
 const UNIQUE_TYPES: Array[Dictionary] = [
-	{ "script": HouseGenerator, "count": 1 },
-	{ "script": CampfireGenerator, "count": 1 },
-	{ "script": CrateGenerator, "count": 1 },
-	{ "script": LanternGenerator, "count": 1 },
+	{ "script": HouseGenerator, "key": "houses" },
+	{ "script": CampfireGenerator, "key": "campfires" },
+	{ "script": CrateGenerator, "key": "crates" },
+	{ "script": LanternGenerator, "key": "lanterns" },
 ]
 
 ## Сетка занятости внутри чанка: одна ячейка — один объект.
@@ -73,6 +75,10 @@ var _prototypes: Dictionary = {}     # "type_variant" -> Array частей
 
 var _chunks_per_axis: int = 0
 var _cell_size: float = 8.0
+## Карта биомов: что за зона в чанке и с какой плотностью его наполнять.
+var _biome: BiomeMap = null
+## Кэш профиля НА ЧАНК (не на объект): 25 чанков × 1 сэмпл шума.
+var _profile_cache: Dictionary = {}   # Vector2i -> профиль плотности
 
 
 ## Подключить стример: рельеф (height_at), игрок, сид мира.
@@ -82,7 +88,14 @@ func setup(terrain: Node3D, player: Node3D, seed_value: int) -> void:
 	world_seed = seed_value
 	_chunks_per_axis = int(ceil(WORLD_SIZE / chunk_size))
 	_cell_size = chunk_size / float(GRID_CELLS)
+	_biome = BiomeMap.new()
+	_biome.setup(seed_value)
+	_profile_cache.clear()
 
+
+## Карта биомов (нужна тестам и debug-оверлею).
+func get_biome_map() -> BiomeMap:
+	return _biome
 
 func _process(_delta: float) -> void:
 	_update_streaming()
@@ -167,17 +180,43 @@ func _chunk_seed(cell: Vector2i) -> int:
 	return h & 0x7FFFFFFF
 
 
+## Центр чанка в мировых координатах (XZ).
+func _chunk_center(cell: Vector2i) -> Vector2:
+	var half: float = WORLD_SIZE * 0.5
+	return Vector2(
+		(cell.x + 0.5) * chunk_size - half,
+		(cell.y + 0.5) * chunk_size - half
+	)
+
+
+## Профиль плотности чанка из карты биомов. Кэш — на чанк, не на объект:
+## 25 чанков в работе ≈ 25 × 2 сэмпла шума за всю жизнь чанка.
+func _chunk_profile(cell: Vector2i) -> Dictionary:
+	if _profile_cache.has(cell):
+		return _profile_cache[cell]
+	var profile: Dictionary
+	if _biome == null:
+		# Страховка: до setup() чанки не строятся, но тесты могут дёрнуть раньше.
+		profile = { "trees": 14, "rocks": 10, "houses": 1, "campfires": 1, "lanterns": 1, "crates": 1, "light_chance": 0.5 }
+	else:
+		var center: Vector2 = _chunk_center(cell)
+		profile = _biome.profile_at(center.x, center.y)
+	_profile_cache[cell] = profile
+	return profile
+
+
 # ------------------------------------------------------------------ сборка чанка
 
 func _build_chunk(cell: Vector2i) -> void:
 	var cell_seed: int = _chunk_seed(cell)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cell_seed
+	var profile: Dictionary = _chunk_profile(cell)
 
-	# Бюджет тёплого света: НЕ больше одного источника на чанк; выбор — из сида
-	# чанка, поэтому стриминг остаётся детерминированным.
-	var light_for_campfire: bool = cell_seed % 2 == 0
-	var light_for_lantern: bool = not light_for_campfire and cell_seed % 3 == 0
+	# Бюджет тёплого света: НЕ больше одного источника на чанк, решение — из сида
+	# чанка и профиля зоны (в углах/периметре профиль запрещает свет целиком).
+	var light_roll: bool = rng.randf() < float(profile.get("light_chance", 0.0))
+	var light_placed: bool = false
 	var origin := Vector3(
 		cell.x * chunk_size - WORLD_SIZE * 0.5,
 		0.0,
@@ -196,7 +235,7 @@ func _build_chunk(cell: Vector2i) -> void:
 	for type_index in MASS_TYPES.size():
 		var def: Dictionary = MASS_TYPES[type_index]
 		var placements: Array = []
-		for i in int(def["count"]):
+		for i in int(profile.get(def["key"], 0)):
 			var spot: Variant = _take_cell(rng, occupied)
 			if spot == null:
 				break
@@ -214,7 +253,7 @@ func _build_chunk(cell: Vector2i) -> void:
 	# --- Уникальные типы: отдельные инстансы.
 	for type_index in UNIQUE_TYPES.size():
 		var def: Dictionary = UNIQUE_TYPES[type_index]
-		for i in int(def["count"]):
+		for i in int(profile.get(def["key"], 0)):
 			var spot: Variant = _take_cell(rng, occupied)
 			if spot == null:
 				break
@@ -229,10 +268,13 @@ func _build_chunk(cell: Vector2i) -> void:
 			gen.build()
 			gen.position = Vector3(world_xz.x, _terrain.height_at(world_xz.x, world_xz.z), world_xz.z)
 			gen.rotation.y = rng.randf() * TAU
-			if def["script"] == CampfireGenerator and light_for_campfire:
-				_add_warm_light(gen, 0.55, 2.4, 8.0, true)
-			elif def["script"] == LanternGenerator and light_for_lantern:
-				_add_warm_light(gen, 2.1, 1.8, 7.0, false)
+			if light_roll and not light_placed:
+				if def["script"] == CampfireGenerator:
+					_add_warm_light(gen, 0.55, 2.4, 8.0, true)
+					light_placed = true
+				elif def["script"] == LanternGenerator:
+					_add_warm_light(gen, 2.1, 1.8, 7.0, false)
+					light_placed = true
 			var view_end: float = _view_distance() + 30.0
 			for mi in gen.find_children("*", "MeshInstance3D", true, false):
 				(mi as MeshInstance3D).visibility_range_end = view_end

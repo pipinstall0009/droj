@@ -13,7 +13,9 @@ const WINTER_SCENE := preload("res://scenes/winter_biome.tscn")
 const SEED: int = 12345
 const SETTLE_SECONDS: float = 1.5
 const EXPECTED_CHUNKS: int = 25
-const MIN_INSTANCES: int = 300
+## 300 → 250: после BiomeMap периферийные чанки по плану — только силуэты.
+## Настоящих объектов 296, порог с запасом.
+const MIN_INSTANCES: int = 250
 const MIN_MMI: int = 20
 const PLAYER_FLOOR_TOLERANCE: float = 1.0
 

@@ -15,7 +15,10 @@ const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
 
 const SEED: int = 777
 const EXPECTED_CHUNKS: int = 25      # 5×5 вокруг игрока
-const MIN_INSTANCES: int = 400
+## Порог ниже прежнего 400 осознанно: после BiomeMap 16 из 25 чанков вокруг
+## центра — периметр (план: только силуэты, 6 объектов), плотные зоны дают
+## ~200 объектов. Фактически 296 — порог с запасом ~18 %.
+const MIN_INSTANCES: int = 250
 const MIN_MMI: int = 25
 
 
