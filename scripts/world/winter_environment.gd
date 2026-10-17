@@ -14,9 +14,9 @@ const SKY_HORIZON := Color(0.141, 0.196, 0.31)     # #24324F
 ## Туман — из гаммы SNOW_SHADOW/STONE, холодный сине-серый.
 const FOG_COLOR := Color(0.431, 0.486, 0.58)       # #6E7C94
 const MOON_COLOR := Color(0.682, 0.749, 0.91)      # #AEBFE8
-const MOON_ENERGY := 0.32
-const AMBIENT_ENERGY := 0.45
-const EXPOSURE := 1.05
+const MOON_ENERGY := 0.45
+const AMBIENT_ENERGY := 0.55
+const EXPOSURE := 1.0
 const GLOW_INTENSITY := 0.6
 const GLOW_THRESHOLD := 1.0
 const GLOW_BLOOM := 0.03

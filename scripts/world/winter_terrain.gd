@@ -165,12 +165,15 @@ func _build_mesh() -> void:
 			var b: int = a + 1
 			var c: int = a + RESOLUTION
 			var d: int = c + 1
+			# Винтинг — по часовой стрелке для взгляда СВЕРХУ: иначе Godot считает
+			# треугольники вывернутыми, шейдинг идёт по перевёрнутой нормали и
+			# рельеф чёрный (видно было только с выключенным туманом).
 			indices[k] = a
-			indices[k + 1] = c
-			indices[k + 2] = b
+			indices[k + 1] = b
+			indices[k + 2] = c
 			indices[k + 3] = b
-			indices[k + 4] = c
-			indices[k + 5] = d
+			indices[k + 4] = d
+			indices[k + 5] = c
 			k += 6
 
 	var arrays := []

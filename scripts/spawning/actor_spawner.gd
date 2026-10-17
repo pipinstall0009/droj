@@ -21,6 +21,18 @@ func spawn_player() -> AdvancedPlayerController:
 	player.name = "Player"
 	# Фикс проваливания: спавним на 0.5 м выше плоскости коллизии пола.
 	player.position = Vector3(0.0, 0.5, 0.0)
+	# Мягкая подсветка героя: в лунную ночь тёмная куртка сливается с тенью,
+	# и силуэт читается только по голове. Омни без теней, радиус 4.5 м —
+	# это не свет сцены, а «паспорт» персонажа.
+	var hero_fill := OmniLight3D.new()
+	hero_fill.name = "HeroFill"
+	hero_fill.light_color = Color(0.72, 0.8, 1.0)
+	hero_fill.light_energy = 0.22
+	hero_fill.omni_range = 3.4
+	hero_fill.omni_attenuation = 2.0
+	hero_fill.shadow_enabled = false
+	hero_fill.position = Vector3(0.0, 1.0, 0.5)
+	player.add_child(hero_fill)
 	_actors_root.add_child(player)
 	return player
 
