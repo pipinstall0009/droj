@@ -9,7 +9,9 @@ const SUBTITLE := "ведьмак из 90-х"
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# ВАЖНО: именно anchors+offsets — голый set_anchors_preset на корневом
+	# Control под окном не растягивает его, и вся верстка стягивается в угол.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameStateManager.change_state(GameStateManager.GameState.MAIN_MENU)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_build_ui()
@@ -17,7 +19,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.015, 0.02, 0.045)
 	add_child(bg)
 
@@ -45,13 +47,16 @@ func _build_ui() -> void:
 	subtitle.add_theme_color_override("font_color", Color(0.72, 0.74, 0.8))
 	add_child(subtitle)
 
+	# Центрирование контейнером: VBox растет от минимума и всегда по центру
+	# экрана, на любом разрешении.
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -160
-	box.offset_right = 160
-	box.offset_top = -30
 	box.add_theme_constant_override("separation", 14)
-	add_child(box)
+	center.add_child(box)
 
 	var new_game := _menu_button("НОВАЯ ИГРА")
 	new_game.pressed.connect(GameFlow.start_new_game)

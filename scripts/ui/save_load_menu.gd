@@ -10,7 +10,8 @@ var _slot_buttons: Array[Button] = []
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# ВАЖНО: anchors+offsets — голый set_anchors_preset корень не растягивает.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameStateManager.change_state(GameStateManager.GameState.MAIN_MENU)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_build_ui()
@@ -19,7 +20,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.015, 0.02, 0.045)
 	add_child(bg)
 
@@ -36,13 +37,14 @@ func _build_ui() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	add_child(title)
 
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -260
-	box.offset_right = 260
-	box.offset_top = -140
 	box.add_theme_constant_override("separation", 12)
-	add_child(box)
+	center.add_child(box)
 
 	for i in SLOT_BUTTONS:
 		var btn := _slot_button(i)
