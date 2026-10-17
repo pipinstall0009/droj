@@ -16,6 +16,7 @@ const TOTAL_ENEMIES := 8
 var player: AdvancedPlayerController
 var enemies: Array[Enemy] = []
 var game_over_flag := false
+var _pending_restore: Dictionary = {}
 var target_manager: TargetManager
 var _toast_flags := { "dash": false }
 
@@ -48,6 +49,13 @@ var is_world_ready: bool = false
 func _ready() -> void:
 	add_to_group("main")
 	InputSetup.ensure_actions()
+
+	# Восстановление из сохранения (запуск через «Продолжить»): сид мира
+	# обязан примениться ДО генерации раскладки.
+	var load_data: Dictionary = GameFlow.take_pending_load()
+	if not load_data.is_empty():
+		world_seed = int(load_data.get("world_seed", world_seed))
+		_pending_restore = load_data
 
 	# Менеджер целей уровня (Decoupling): единственный источник истины по прогрессу.
 	# TargetManager — автолоад, не создаём заново.
@@ -97,6 +105,11 @@ func _ready() -> void:
 		EventBus.level_completed.connect(_on_all_targets_cleared)
 		EventBus.camera_impulse_requested.connect(_on_camera_impulse)
 
+	# Восстановить состояние игрока/монет — после спавна и связей.
+	if not _pending_restore.is_empty():
+		_apply_restore(_pending_restore)
+		_pending_restore = {}
+
 	# Debug state — отладочная информация.
 	if debug_mode and OS.is_debug_build():
 		debug_state()
@@ -114,6 +127,28 @@ func _resolve_world_seed() -> int:
 		if arg.begins_with("--world-seed="):
 			return maxi(int(arg.trim_prefix("--world-seed=")), 0)
 	return world_seed
+
+
+## Применить восстановленное состояние игрока (после спавна и связей).
+func _apply_restore(data: Dictionary) -> void:
+	if is_instance_valid(player):
+		player.position = data.get("player_pos", player.global_position)
+		player.hp = float(data.get("player_hp", player.MAX_HP))
+		EventBus.player_hp_changed.emit(player.hp, player.MAX_HP)
+	if is_instance_valid(ui):
+		ui.set_coins(int(data.get("coins", 0)))
+
+
+## Снимок игры для SaveManager (кнопка «Сохранить» в паузе).
+func get_save_data() -> Dictionary:
+	return {
+		"world_seed": world_builder.get_seed(),
+		"scene_path": "res://scenes/world.tscn",
+		"playtime": GameFlow.playtime,
+		"player_hp": player.hp,
+		"player_pos": player.global_position,
+		"coins": ui.get_coins(),
+	}
 
 
 func debug_state() -> void:

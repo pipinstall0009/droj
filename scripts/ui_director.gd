@@ -70,6 +70,12 @@ var _boss_idle_timer := 0.0
 var _boss_took_damage_recently := false
 var _boss_damage_window := 0.0
 
+# Меню паузы и выбор слота сохранения (спецификация GameFlow).
+var pause_menu_box: VBoxContainer
+var save_overlay_box: VBoxContainer
+var save_slot_buttons: Array[Button] = []
+var _save_overlay_open := false
+
 
 func _ready() -> void:
 	# UI перехватывает ввод даже на паузе (get_tree().paused = true).
@@ -376,6 +382,10 @@ func _initialize_ui_nodes() -> void:
 	pause_hint.visible = false
 	root.add_child(pause_hint)
 
+	# --- Меню паузы и выбор слота сохранения.
+	_build_pause_menu(root)
+	_build_save_overlay(root)
+
 
 ## Реактивное связывание с шиной: UI ничего не знает об игроке/врагах/уровне.
 func _bind_to_event_channels() -> void:
@@ -452,6 +462,10 @@ func _on_game_state_changed(new_state: String) -> void:
 	pause_dim.visible = paused
 	pause_title.visible = paused
 	pause_hint.visible = paused
+	pause_menu_box.visible = paused and not _save_overlay_open
+	if not paused:
+		_save_overlay_open = false
+		save_overlay_box.visible = false
 
 	# Шутер-режим: в бою курсор скрыт и захвачен, на паузе/в меню — видим.
 	if paused or new_state == "GAME_OVER":
@@ -775,3 +789,123 @@ func game_over(win: bool, killed: int, total: int) -> void:
 	hint_label.text = "Ctrl+R — заново"
 	for d in _dots:
 		d.modulate.a = 0.15
+
+
+# ------------------------------------------------------------------ меню паузы и сохранений
+
+## Кнопки паузы (спецификация GameFlow): продолжить / сохранить / в меню.
+func _build_pause_menu(root: Control) -> void:
+	pause_menu_box = VBoxContainer.new()
+	pause_menu_box.set_anchors_preset(Control.PRESET_CENTER)
+	pause_menu_box.offset_left = -150
+	pause_menu_box.offset_right = 150
+	pause_menu_box.offset_top = 30
+	pause_menu_box.add_theme_constant_override("separation", 12)
+	pause_menu_box.visible = false
+	root.add_child(pause_menu_box)
+
+	var continue_btn := _make_menu_button("ПРОДОЛЖИТЬ")
+	continue_btn.pressed.connect(_on_pause_continue)
+	pause_menu_box.add_child(continue_btn)
+
+	var save_btn := _make_menu_button("СОХРАНИТЬ")
+	save_btn.pressed.connect(_toggle_save_overlay)
+	pause_menu_box.add_child(save_btn)
+
+	var menu_btn := _make_menu_button("В ГЛАВНОЕ МЕНЮ")
+	menu_btn.pressed.connect(GameFlow.open_main_menu)
+	pause_menu_box.add_child(menu_btn)
+
+
+## Выбор слота сохранения поверх паузы: 5 кнопок с датой и наигранным временем.
+func _build_save_overlay(root: Control) -> void:
+	save_overlay_box = VBoxContainer.new()
+	save_overlay_box.set_anchors_preset(Control.PRESET_CENTER)
+	save_overlay_box.offset_left = -250
+	save_overlay_box.offset_right = 250
+	save_overlay_box.offset_top = -130
+	save_overlay_box.add_theme_constant_override("separation", 10)
+	save_overlay_box.visible = false
+	root.add_child(save_overlay_box)
+
+	var title := Label.new()
+	title.text = "СОХРАНИТЬ ИГРУ"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(title, 24, Color(1.0, 0.85, 0.4), 4)
+	save_overlay_box.add_child(title)
+
+	for i in SaveManager.MAX_SLOTS:
+		var slot_btn := _make_menu_button("Слот %d — пусто" % (i + 1))
+		slot_btn.pressed.connect(_on_save_slot_pressed.bind(i))
+		save_overlay_box.add_child(slot_btn)
+		save_slot_buttons.append(slot_btn)
+
+	var back := _make_menu_button("НАЗАД")
+	back.pressed.connect(_toggle_save_overlay)
+	save_overlay_box.add_child(back)
+
+
+func _on_pause_continue() -> void:
+	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
+
+
+func _toggle_save_overlay() -> void:
+	_save_overlay_open = not _save_overlay_open
+	save_overlay_box.visible = _save_overlay_open
+	pause_menu_box.visible = not _save_overlay_open
+	if _save_overlay_open:
+		_refresh_save_slots()
+
+
+func _refresh_save_slots() -> void:
+	var slots := SaveManager.get_slot_list()
+	for i in save_slot_buttons.size():
+		var meta: Dictionary = slots[i]
+		if meta["exists"]:
+			var dt := Time.get_datetime_string_from_unix_time(int(meta["timestamp_unix"]))
+			save_slot_buttons[i].text = "Слот %d — %s · %s" % [
+				i + 1, dt, _format_playtime(float(meta["playtime"])),
+			]
+		else:
+			save_slot_buttons[i].text = "Слот %d — пусто" % (i + 1)
+
+
+func _on_save_slot_pressed(slot: int) -> void:
+	var world := get_tree().current_scene
+	if world == null or not world.has_method("get_save_data"):
+		show_context_hint("Здесь сохранение недоступно", 2.0)
+		return
+	if SaveManager.save_slot(slot, world.call("get_save_data")):
+		show_context_hint("Сохранено в слот %d" % (slot + 1), 2.5)
+		_refresh_save_slots()
+	else:
+		show_context_hint("Не удалось сохранить", 2.0)
+
+
+func _make_menu_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(300, 46)
+	btn.add_theme_font_size_override("font_size", 20)
+	btn.add_theme_color_override("font_color", FONT_MAIN)
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.85, 0.4))
+	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.7, 0.2))
+	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.85, 0.4))
+	return btn
+
+
+func _format_playtime(seconds: float) -> String:
+	var minutes := int(seconds) / 60
+	if minutes >= 60:
+		return "%d ч %02d мин" % [minutes / 60, minutes % 60]
+	return "%d мин" % minutes
+
+
+## Публичные монеты для сохранения/загрузки (счётчик живёт здесь).
+func set_coins(value: int) -> void:
+	_coins = value
+	coins_label.text = "🪙 %d" % _coins
+
+
+func get_coins() -> int:
+	return _coins

@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Дрожь"
-run/main_scene="res://scenes/world.tscn"
+run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7")
 
 [autoload]
@@ -23,6 +23,9 @@ GameStateManager="*res://scripts/game_state_manager.gd"
 TargetManager="*res://scripts/target_manager.gd"
 McpInteractionServer="*res://scripts/mcp_interaction_server.gd"
 MCPRuntimeProbe="*uid://bsg12huaf1u5i"
+SaveManager="*res://scripts/save_manager.gd"
+SettingsManager="*res://scripts/settings_manager.gd"
+GameFlow="*res://scripts/game_flow.gd"
 
 [debug]
 

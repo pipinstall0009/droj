@@ -83,6 +83,9 @@ func _create_audio_buses() -> void:
 		AudioServer.add_bus(AudioServer.get_bus_count())
 		AudioServer.set_bus_name(AudioServer.get_bus_count() - 1, AUDIO_BUS_AMBIENCE)
 
+	# Настройки громкости применяем сразу после создания шин.
+	SettingsManager.apply_volumes()
+
 
 # ------------------------------------------------------------------ PLAYERS
 
