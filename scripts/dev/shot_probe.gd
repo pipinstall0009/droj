@@ -17,6 +17,7 @@ func _ready() -> void:
 	var yaw: float = 0.0
 	var pos_xz: Vector2 = Vector2.INF
 	var sweep: bool = false
+	var scene_path: String = ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--target="):
 			target = arg.trim_prefix("--target=")
@@ -26,6 +27,8 @@ func _ready() -> void:
 			settle = float(arg.trim_prefix("--settle="))
 		elif arg.begins_with("--yaw="):
 			yaw = float(arg.trim_prefix("--yaw="))
+		elif arg.begins_with("--scene="):
+			scene_path = arg.trim_prefix("--scene=")
 		elif arg == "--sweep-light":
 			sweep = true
 		elif arg.begins_with("--pos="):
@@ -38,6 +41,8 @@ func _ready() -> void:
 
 	var packed: PackedScene = preload("res://scenes/winter_biome.tscn") if target == "winter" \
 		else preload("res://scenes/world.tscn")
+	if scene_path != "":
+		packed = load(scene_path) as PackedScene
 	add_child(packed.instantiate())
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
