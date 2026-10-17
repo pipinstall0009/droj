@@ -9,6 +9,44 @@ extends GPUParticles3D
 const FLAKE_SIZE: float = 0.05
 const FOLLOW_OFFSET := Vector3(0.0, 14.0, 0.0)
 
+## Шейдер снежинки. Стандартный материал давал плоский белый квадрат:
+## частица, пролетающая у объектива, занимала полэкрана. Здесь — билборд,
+## мягкий круг по UV и схлопывание ближе near_fade метров до камеры.
+const FLAKE_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
+
+uniform float near_fade = 2.2;
+uniform float soft_edge = 0.35;
+
+void vertex() {
+	// Билборд: квад всегда смотрит в камеру (пример из докы Godot 4).
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
+		INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
+		vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
+		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),
+		vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0));
+
+	// Близкие к линзе снежинки схлопываем в точку: иначе — белая шторка.
+	float dist = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	if (dist < near_fade) {
+		VERTEX = vec3(0.0);
+	}
+}
+
+void fragment() {
+	vec2 d = UV * 2.0 - 1.0;
+	float r = dot(d, d);
+	if (r > 1.0) {
+		discard;
+	}
+	ALBEDO = vec3(0.95, 0.97, 1.0);
+	ALPHA = smoothstep(1.0, soft_edge, r) * 0.9;
+}
+"""
+
 var _target: Node3D = null
 
 
@@ -49,15 +87,13 @@ func _ready() -> void:
 	pm.turbulence_influence_max = 0.5
 	process_material = pm
 
-	# Квад 0.05 м, unshaded, billboard — снежинка-точка с мягким краем.
+	# Квад 0.05 м: шейдерный билборд, мягкий круг, отсечение у камеры.
 	var flake := QuadMesh.new()
 	flake.size = Vector2(FLAKE_SIZE, FLAKE_SIZE)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(0.95, 0.97, 1.0)
+	var shader := Shader.new()
+	shader.code = FLAKE_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
 	flake.material = mat
 	draw_pass_1 = flake
 

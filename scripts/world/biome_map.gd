@@ -71,22 +71,28 @@ const BASE_PROFILES := {
 	Zone.FOREST: {
 		"trees": 26, "rocks": 5, "houses": 0, "campfires": 0,
 		"lanterns": 0, "crates": 0, "light_chance": 0.1,
+		"oaks": 3, "logs": 1, "windfall": 1,
 	},
 	Zone.RUINS: {
 		"trees": 5, "rocks": 16, "houses": 1, "campfires": 0,
 		"lanterns": 0, "crates": 1, "light_chance": 0.5,
+		"columns": 7, "rubble": 8, "arches": 1,
 	},
 	Zone.SWAMP: {
 		"trees": 9, "rocks": 6, "houses": 0, "campfires": 1,
 		"lanterns": 0, "crates": 0, "light_chance": 0.5,
+		"reeds": 22, "puddles": 4, "snags": 3, "boardwalks": 1,
+		"mist": 2,
 	},
 	Zone.FIELDS: {
 		"trees": 4, "rocks": 9, "houses": 0, "campfires": 0,
 		"lanterns": 0, "crates": 0, "light_chance": 0.15,
+		"grass": 16, "fences": 2,
 	},
 	Zone.GORGE: {
 		"trees": 3, "rocks": 26, "houses": 0, "campfires": 0,
 		"lanterns": 0, "crates": 0, "light_chance": 0.05,
+		"boulders": 9,
 	},
 	Zone.PERIMETER: {
 		"trees": 3, "rocks": 3, "houses": 0, "campfires": 0,
@@ -283,12 +289,17 @@ func _corner_profile(a: Dictionary, b: Dictionary) -> Dictionary:
 
 func _mix_profiles(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 	var result := {}
+	# Объединение ключей: у зон разные наборы объектов (колонны только в руинах,
+	# камыш только в болоте), и в углах-переходах должны встречаться оба.
 	var keys: Array = a.keys()
+	for key in b.keys():
+		if not keys.has(key):
+			keys.append(key)
 	for key in keys:
-		if not b.has(key):
-			continue
+		var value_a: float = float(a.get(key, 0.0))
+		var value_b: float = float(b.get(key, 0.0))
 		if key == "light_chance":
-			result[key] = lerpf(float(a[key]), float(b[key]), t)
+			result[key] = lerpf(value_a, value_b, t)
 		else:
-			result[key] = int(round(lerpf(float(a[key]), float(b[key]), t)))
+			result[key] = int(round(lerpf(value_a, value_b, t)))
 	return result

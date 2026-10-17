@@ -32,6 +32,21 @@ const LanternGenerator := preload("res://scripts/world/props/lantern_generator.g
 const Palette := preload("res://scripts/world/props/palette.gd")
 const BiomeMap := preload("res://scripts/world/biome_map.gd")
 const MeshMerger := preload("res://scripts/world/props/mesh_merger.gd")
+## Генераторы зон (часть 2).
+const RuinColumn := preload("res://scripts/world/props/zones/z_ruin_column.gd")
+const RuinRubble := preload("res://scripts/world/props/zones/z_ruin_rubble.gd")
+const RuinArch := preload("res://scripts/world/props/zones/z_ruin_arch.gd")
+const SwampReeds := preload("res://scripts/world/props/zones/z_swamp_reeds.gd")
+const SwampSnag := preload("res://scripts/world/props/zones/z_swamp_snag.gd")
+const SwampPuddle := preload("res://scripts/world/props/zones/z_swamp_puddle.gd")
+const SwampMist := preload("res://scripts/world/props/zones/z_swamp_mist.gd")
+const SwampBoardwalk := preload("res://scripts/world/props/zones/z_swamp_boardwalk.gd")
+const FieldGrass := preload("res://scripts/world/props/zones/z_field_grass.gd")
+const FieldFence := preload("res://scripts/world/props/zones/z_field_fence.gd")
+const ForestOak := preload("res://scripts/world/props/zones/z_forest_oak.gd")
+const ForestLog := preload("res://scripts/world/props/zones/z_forest_log.gd")
+const ForestWindfall := preload("res://scripts/world/props/zones/z_forest_windfall.gd")
+const GorgeBoulder := preload("res://scripts/world/props/zones/z_gorge_boulder.gd")
 
 const WORLD_SIZE: float = 500.0
 
@@ -40,6 +55,15 @@ const WORLD_SIZE: float = 500.0
 const MASS_TYPES: Array[Dictionary] = [
 	{ "script": TreeGenerator, "key": "trees" },
 	{ "script": RockGenerator, "key": "rocks" },
+	{ "script": RuinColumn, "key": "columns" },
+	{ "script": RuinRubble, "key": "rubble" },
+	{ "script": SwampReeds, "key": "reeds" },
+	{ "script": SwampSnag, "key": "snags" },
+	{ "script": SwampPuddle, "key": "puddles" },
+	{ "script": SwampMist, "key": "mist" },
+	{ "script": FieldGrass, "key": "grass" },
+	{ "script": ForestOak, "key": "oaks" },
+	{ "script": GorgeBoulder, "key": "boulders" },
 ]
 ## Уникальные типы: отдельные инстансы из того же сида чанка.
 const UNIQUE_TYPES: Array[Dictionary] = [
@@ -47,6 +71,11 @@ const UNIQUE_TYPES: Array[Dictionary] = [
 	{ "script": CampfireGenerator, "key": "campfires" },
 	{ "script": CrateGenerator, "key": "crates" },
 	{ "script": LanternGenerator, "key": "lanterns" },
+	{ "script": RuinArch, "key": "arches" },
+	{ "script": SwampBoardwalk, "key": "boardwalks" },
+	{ "script": ForestLog, "key": "logs" },
+	{ "script": ForestWindfall, "key": "windfall" },
+	{ "script": FieldFence, "key": "fences" },
 ]
 
 ## Сетка занятости внутри чанка: одна ячейка — один объект.

@@ -15,6 +15,7 @@ const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
 const Snowfall := preload("res://scripts/world/snowfall.gd")
 const FireFlicker := preload("res://scripts/world/fire_flicker.gd")
 const BiomeMap := preload("res://scripts/world/biome_map.gd")
+const ZoneLandmarks := preload("res://scripts/world/zone_landmarks.gd")
 
 const WORLD_SIZE: float = 500.0
 ## ОДИН параметр дальности: плотность тумана (WinterEnvironment) + LOD-дистанции
@@ -28,6 +29,8 @@ var _seed: int = 0
 var _terrain: Node3D = null
 ## Единая карта зон: и рельеф (ущелье), и стример работают от неё.
 var _biome: BiomeMap = null
+## Ориентиры зон (по одному на зону, координаты из плана).
+var _landmarks: ZoneLandmarks = null
 var _player: AdvancedPlayerController = null
 var _streamer: Node3D = null
 var _snow: GPUParticles3D = null
@@ -56,6 +59,11 @@ func _ready() -> void:
 	_biome.setup(_seed)
 	_terrain.generate(_seed, func(x: float, z: float) -> float:
 		return _biome.gorge_height(x, z))
+	# Ориентиры ставим сразу после рельефа: их 6 на карту, они не живут в чанках.
+	_landmarks = ZoneLandmarks.new()
+	_landmarks.name = "ZoneLandmarks"
+	add_child(_landmarks)
+	_landmarks.build(_seed, _terrain)
 	_build_bounds()
 
 	# Пресет качества из настроек: дальность/туман/SSAO/снег/тени массовки.

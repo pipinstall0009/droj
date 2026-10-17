@@ -15,6 +15,7 @@ func _ready() -> void:
 	var out_path: String = "res://.tmp/shot.png"
 	var settle: float = 3.0
 	var yaw: float = 0.0
+	var pos_xz: Vector2 = Vector2.INF
 	var sweep: bool = false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--target="):
@@ -27,6 +28,10 @@ func _ready() -> void:
 			yaw = float(arg.trim_prefix("--yaw="))
 		elif arg == "--sweep-light":
 			sweep = true
+		elif arg.begins_with("--pos="):
+			var parts: PackedStringArray = arg.trim_prefix("--pos=").split(",")
+			if parts.size() == 2:
+				pos_xz = Vector2(float(parts[0]), float(parts[1]))
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -42,6 +47,13 @@ func _ready() -> void:
 		_sweep_light(out_path, "res://.tmp")
 		return
 
+	# Телепорт в зону: сначала даём сцене достроить стартовые чанки, потом
+	# переносим игрока и ждём, пока стример подгрузит новые (бюджет 3 мс/кадр).
+	if pos_xz != Vector2.INF:
+		await get_tree().create_timer(1.0).timeout
+		_teleport_player(pos_xz, yaw)
+		await get_tree().create_timer(3.0).timeout
+
 	if not is_zero_approx(yaw):
 		for node in get_tree().get_nodes_in_group("player"):
 			if node is Node3D:
@@ -52,6 +64,24 @@ func _ready() -> void:
 	var error: int = img.save_png(out_path)
 	print("[shot] %s → %s (%dx%d) err=%d" % [target, out_path, img.get_width(), img.get_height(), error])
 	get_tree().quit(0)
+
+
+## Поставить игрока в точку мира (x, z) на высоту рельефа и повернуть.
+func _teleport_player(pos_xz: Vector2, yaw_degrees: float) -> void:
+	var scene: Node = get_tree().current_scene
+	var terrain: Node = scene.find_child("Terrain", true, false)
+	var player: Node3D = null
+	for node in get_tree().get_nodes_in_group("player"):
+		if node is Node3D:
+			player = node
+			break
+	if player == null or terrain == null:
+		print("[shot] teleport: нет игрока или рельефа")
+		return
+	var height: float = float(terrain.call("height_at", pos_xz.x, pos_xz.y))
+	player.position = Vector3(pos_xz.x, height + 0.8, pos_xz.y)
+	player.rotation.y = deg_to_rad(yaw_degrees)
+	print("[shot] teleport → %s (y=%.1f), yaw=%.0f" % [str(pos_xz), height, yaw_degrees])
 
 
 ## Диагностика света: серия вариантов окружения в одном прогоне.
