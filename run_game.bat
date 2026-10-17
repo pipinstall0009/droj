@@ -6,6 +6,7 @@ REM  Использование:
 REM    run_game.bat              — запустить игру
 REM    run_game.bat --editor     — открыть проект в редакторе Godot
 REM    run_game.bat --headless   — прогнать без окна (проверка ошибок)
+REM    run_game.bat --winter     — зимняя процедурная локация 500x500
 REM    run_game.bat --stop       — закрыть запущенный Godot
 REM ===========================================================================
 setlocal
@@ -30,6 +31,7 @@ echo.
 if /i "%~1"=="--stop" goto :do_stop
 if /i "%~1"=="--editor" goto :do_editor
 if /i "%~1"=="--headless" goto :do_headless
+if /i "%~1"=="--winter" goto :do_winter
 goto :do_play
 
 
@@ -99,6 +101,15 @@ echo.
 echo Код возврата: %errorlevel%
 pause
 exit /b %errorlevel%
+
+
+:do_winter
+REM --- Зимняя процедурная локация 500x500 (отдельная сцена).
+echo Запускаю зимний биом...
+echo (Esc — вернуть курсор, Ctrl+R — перегенерировать мир)
+echo.
+"%GODOT%" --path "%PROJECT_DIR%" res://scenes/winter_biome.tscn
+exit /b 0
 
 
 :do_play
