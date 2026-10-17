@@ -53,3 +53,14 @@ func clear() -> void:
 
 func is_empty() -> bool:
 	return _buffer.is_empty()
+
+
+## Размер буфера (используется мониторингом BugTracker).
+func size() -> int:
+	return _buffer.size()
+
+
+## Оставить только последние count команд (авто-фикс BugTracker при спаме).
+func trim_to_last(count: int) -> void:
+	while _buffer.size() > count:
+		_buffer.pop_front()

@@ -53,7 +53,11 @@ var _vram_spike_triggered: bool = false
 var _canvaslayer_follow_triggered: bool = false
 var _strike_vram_snapshot: float = -1.0
 var _strike_drawcalls_snapshot: int = -1
+# Отдельные таймеры редких сканов: инкремент на интервал аудита
+# (_SCAN_INTERVAL), а не на кадровый delta — иначе периоды растягиваются
+# в десятки раз (аудит вызывается раз в 2 с, а delta ≈ 0.016 с).
 var _dimension_scan_timer: float = 0.0
+var _overlay_scan_timer: float = 0.0
 # Редкий семпл «белого экрана» (чтение фреймбуфера дорого — раз в 5 сек).
 var _white_sample_timer: float = 0.0
 # --- One-shot графический аудит GAME_OVER (иерархия UI + шейдеры + альфа).
@@ -80,12 +84,16 @@ func _process(delta: float) -> void:
 		_scan_timer = 0.0
 		# Полный аудит — только в debug-сборке; в релизе не тратим CPU.
 		if OS.is_debug_build():
-			_run_full_audit(delta)
+			_run_full_audit()
 	_tick_graphics_audit(delta)
 
 
 ## Фиксация шагов геймплея. Доступна из любой точки проекта.
+## Только debug-сборка: в release нет ни файла, ни консоли — пошаговое
+## логирование (строка + flush на каждый шаг) не должно стоить кадра.
 func step(action_description: String) -> void:
+	if not OS.is_debug_build():
+		return
 	var timestamp: String = Time.get_time_string_from_system()
 	var formatted_log: String = "[%s] [AI-STEP]: %s" % [timestamp, action_description]
 	_push_to_history(formatted_log)
@@ -100,7 +108,7 @@ func report_bug(category: String, message: String) -> void:
 
 # ------------------------------------------------------------------ АУДИТ (10 категорий)
 
-func _run_full_audit(delta: float) -> void:
+func _run_full_audit() -> void:
 	var current_fps: float = Performance.get_monitor(Performance.TIME_FPS)
 	var orphan_nodes: int = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
 	var draw_calls: int = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
@@ -117,12 +125,12 @@ func _run_full_audit(delta: float) -> void:
 	_audit_render(render_is_dummy, draw_calls, primitives, physics_ms, current_fps)
 	_audit_audio()
 	_audit_data_integrity()
-	_audit_vram(delta)
+	_audit_vram()
 	_audit_viewport_integrity()
 	_audit_vram_spike_on_strike()
-	_scan_dimension_mix_leak(delta)
+	_scan_dimension_mix_leak()
 	_audit_canvas_layer_anchors()
-	_audit_fullscreen_overlay_leak(delta)
+	_audit_fullscreen_overlay_leak()
 
 
 # --- КАТЕГОРИЯ 1: ФИЗИКА И ПРОСТРАНСТВО ----------------------------------
@@ -152,12 +160,16 @@ func _audit_physics_and_bounds() -> void:
 				if _flag_once("clip_" + key):
 					dump_critical_error("[AI-PHYSICS-BUG]: Wall Clipping suspected! %s has speed %.1f but is stuck (geometry penetration)." % [body.name, cb.velocity.length()], "Physics & Bounds")
 		# 4. Collision Jitter: микро-телепортации (резкий рывок позиции).
+		# Порог нормирован на скорость: между аудитами проходит _SCAN_INTERVAL
+		# секунд, и легитимное движение (патруль ≤ ~2.1 м/с, погоня 2.6 м/с,
+		# рывок игрока 14 м/с на 0.22 с) не должно триггерить детектор.
 		if _entity_pos_db.has(key):
 			var prev: Vector3 = _entity_pos_db[key][0]
 			var jump := pos.distance_to(prev)
-			if jump > 4.0 and jump < 30.0:
+			var jump_speed := jump / _SCAN_INTERVAL
+			if jump_speed > 15.0 and jump < 30.0:
 				if _flag_once("jitter_" + key):
-					dump_critical_error("[AI-PHYSICS-BUG]: Collision Jitter! %s teleported %.1f m in 1 s (pinched between colliders?)." % [body.name, jump], "Physics & Bounds")
+					dump_critical_error("[AI-PHYSICS-BUG]: Collision Jitter! %s moved %.1f m in %.0f s (%.1f m/s — pinched between colliders?)." % [body.name, jump, _SCAN_INTERVAL, jump_speed], "Physics & Bounds")
 		_entity_pos_db[key] = [pos, 0.0]
 
 
@@ -199,18 +211,25 @@ func _audit_ai_and_behavior() -> void:
 		var enemy := node as Node
 		var key := str(node.get_instance_id())
 		var pos: Vector3 = node.global_position if node is Node3D else Vector3.ZERO
-		# 16. AI State Lock: робот «жив», имеет цель, но не двигается 4 сек.
-		var has_target: bool = false
-		if enemy.get("target") != null:
-			var t: Object = enemy.get("target")
-			has_target = is_instance_valid(t)
+		# 16. AI State Lock: робот «жив», преследует игрока, но не двигается 4 сек.
+		# Поле target ушло вместе со старой навигацией: признак погони —
+		# состояние FSM врага (EnemyStateMachine.State.CHASE). Контакт с целью
+		# исключаем: враг вплотную к игроку стоит легитимно (ждёт кулдаун атаки).
+		var chasing: bool = enemy.has_method("get_state") \
+				and int(enemy.call("get_state")) == EnemyStateMachine.State.CHASE
+		var near_target: bool = false
+		if chasing and node is Node3D:
+			for p in get_tree().get_nodes_in_group("player"):
+				if p is Node3D and pos.distance_to((p as Node3D).global_position) <= 3.0:
+					near_target = true
+					break
 		var moving: bool = _entity_stationary(key, pos, AI_STUCK_SECONDS)
-		if has_target and moving and _flag_once("ai_stuck_" + key):
+		if chasing and moving and not near_target and _flag_once("ai_stuck_" + key):
 			dump_critical_error("[AI-BUG]: AI State Lock! '%s' chases but stays frozen (%.0f s) — pathfinding deadlock." % [node.name, AI_STUCK_SECONDS], "Swarm AI")
 		# 19. Enemy Health Underflow + авто-фикс: hp < 0 -> смерть.
-		var hp: Variant = enemy.get("hp")
+		var hp: Variant = enemy.get("current_hp")
 		if hp != null and float(hp) < 0.0:
-			enemy.set("hp", 0.0)
+			enemy.set("current_hp", 0.0)
 			if enemy.has_method("_die"):
 				enemy.call("_die")
 			if _flag_once("hp_underflow_" + key):
@@ -229,9 +248,11 @@ func _audit_input_and_buffer() -> void:
 	for node in get_tree().get_nodes_in_group("player"):
 		if not is_instance_valid(node):
 			continue
-		var buf: Variant = node.get("_buffer")
-		if buf is Array and (buf as Array).size() > INPUT_BUFFER_MAX:
-			node.set("_buffer", (buf as Array).slice((buf as Array).size() - 4))
+		# Буфер ввода вынесен в компонент InputBuffer (scripts/player/input_buffer.gd):
+		# доступ через его API, а не через несуществующее поле _buffer.
+		var buffer: Variant = node.get("_input_buffer")
+		if buffer != null and buffer.has_method("size") and int(buffer.call("size")) > INPUT_BUFFER_MAX:
+			buffer.call("trim_to_last", 4)
 			if _flag_once("input_spam"):
 				dump_critical_error("[AI-INPUT-BUG]: Input Spam Lock! Command queue exceeded %d entries — trimmed to last 4." % INPUT_BUFFER_MAX, "Input Buffer")
 		var dash_cd: Variant = node.get("dash_cd")
@@ -320,9 +341,12 @@ func _audit_data_integrity() -> void:
 
 # --- VRAM-МОНИТОРИНГ ---------------------------------------------------------------
 
-func _audit_vram(delta: float) -> void:
-	var vram_mb := float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024.0 / 1024.0
-	_vram_sample_time += delta
+func _audit_vram() -> void:
+	# RENDER_VIDEO_MEM_USED уже возвращает мегабайты — без деления на 1024^2.
+	var vram_mb := float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+	# Окно семплирования в реальном времени: инкремент на интервал аудита,
+	# а не на кадровый delta (аудит вызывается раз в _SCAN_INTERVAL).
+	_vram_sample_time += _SCAN_INTERVAL
 	if _vram_sample_time < 60.0:
 		_vram_prev_mb = maxf(_vram_prev_mb, vram_mb)
 		return
@@ -373,8 +397,8 @@ func _audit_viewport_integrity() -> void:
 
 
 ## 2. Конфликт 2D-спрайтов в 3D-сцене: редкий обход дерева (раз в 5 сек).
-func _scan_dimension_mix_leak(delta: float) -> void:
-	_dimension_scan_timer += delta
+func _scan_dimension_mix_leak() -> void:
+	_dimension_scan_timer += _SCAN_INTERVAL
 	if _dimension_scan_timer < 5.0:
 		return
 	_dimension_scan_timer = 0.0
@@ -409,7 +433,8 @@ func _audit_vram_spike_on_strike() -> void:
 		return
 	var vram_now := float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 	var draw_now := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	var growth_mb := (vram_now - _strike_vram_snapshot) / 1024.0 / 1024.0
+	# Оба снапшота уже в мегабайтах (RENDER_VIDEO_MEM_USED) — без деления.
+	var growth_mb := vram_now - _strike_vram_snapshot
 	if growth_mb > 40.0 and _strike_drawcalls_snapshot > 0 and draw_now < _strike_drawcalls_snapshot * 0.7:
 		if not _vram_spike_triggered:
 			_vram_spike_triggered = true
@@ -439,11 +464,15 @@ func _audit_canvas_layer_anchors() -> void:
 ## 5. Детектор «HP/оверлей на весь экран»: любой Control с размером >= 90%
 ##    вьюпорта, кроме белого списка (root, blood_vignette, pause_dim) — это
 ##    случайно растянутый узел, который перекрывает картинку.
-func _audit_fullscreen_overlay_leak(delta: float) -> void:
-	_dimension_scan_timer += delta
-	if _dimension_scan_timer < 5.0:
+func _audit_fullscreen_overlay_leak() -> void:
+	_overlay_scan_timer += _SCAN_INTERVAL
+	if _overlay_scan_timer < 5.0:
 		return
-	_dimension_scan_timer = 0.0
+	_overlay_scan_timer = 0.0
+	# В headless окно 64x64, а канвас остаётся проектным (1920x1080):
+	# сравнение размеров даёт ложные срабатывания на нормальном UI.
+	if DisplayServer.get_name() == "headless":
+		return
 	var vp := get_viewport()
 	if vp == null:
 		return
@@ -734,7 +763,7 @@ func dump_critical_error(error_context: String, script_origin: String = "Unknown
 	dump.append("  - Current FPS                  : %d" % Performance.get_monitor(Performance.TIME_FPS))
 	dump.append("  - Process Time (Frametime)     : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0))
 	dump.append("  - Physics Time                 : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0))
-	dump.append("  - VRAM (Video Memory Used)     : %.2f MB" % (float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024.0 / 1024.0))
+	dump.append("  - VRAM (Video Memory Used)     : %.2f MB" % float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)))
 	dump.append("  - RAM (Static System Memory)   : %.2f MB" % (float(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024.0 / 1024.0))
 	dump.append("  - Total Active Nodes in Hierarchy: %d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	dump.append("  - Dead Nodes (Orphans) In Limbo: %d" % Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))

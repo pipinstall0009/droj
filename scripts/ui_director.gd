@@ -86,6 +86,8 @@ func _ready() -> void:
 
 func _initialize_ui_nodes() -> void:
 	var root := Control.new()
+	# Имя нужно белому списку детектора оверлеев BugTracker (полноразмерные узлы).
+	root.name = "root"
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
@@ -140,6 +142,8 @@ func _initialize_ui_nodes() -> void:
 	# рендерятся ПОВЕРХ уже готового кадра — буфер шрифтов никогда не попадает
 	# под полноэкранный оверлей (исключает Font Atlas Bleeding / белые линии).
 	blood_vignette = ColorRect.new()
+	# Имя нужно белому списку детектора оверлеев BugTracker.
+	blood_vignette.name = "blood_vignette"
 	blood_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
 	# Тёмный, ненавязчивый тон: виньетка подчёркивает опасность, но не
 	# заливает экран яркой кровью (не выглядит как «HP на весь экран»).
@@ -349,6 +353,8 @@ func _initialize_ui_nodes() -> void:
 
 	# --- Пауза-меню.
 	pause_dim = ColorRect.new()
+	# Имя нужно белому списку детектора оверлеев BugTracker.
+	pause_dim.name = "pause_dim"
 	pause_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_dim.color = Color(0, 0, 0, 0.72)
 	pause_dim.visible = false
