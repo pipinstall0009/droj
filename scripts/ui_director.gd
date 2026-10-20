@@ -1017,18 +1017,39 @@ func _build_end_screen(root: Control) -> void:
 	root.add_child(_end_center)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 18)
 	_end_center.add_child(box)
+
+	# Плашка с заголовком и подсказкой — тот же язык, что у паузы и меню.
+	var plate := PanelContainer.new()
+	var plate_box := StyleBoxFlat.new()
+	plate_box.bg_color = PAUSE_PLATE
+	plate_box.border_color = PAUSE_EDGE
+	plate_box.set_border_width_all(2)
+	plate_box.set_corner_radius_all(6)
+	plate_box.shadow_color = Color(0, 0, 0, 0.55)
+	plate_box.shadow_size = 10
+	plate_box.content_margin_left = 48.0
+	plate_box.content_margin_right = 48.0
+	plate_box.content_margin_top = 24.0
+	plate_box.content_margin_bottom = 20.0
+	plate.add_theme_stylebox_override("panel", plate_box)
+	box.add_child(plate)
+
+	var plate_column := VBoxContainer.new()
+	plate_column.add_theme_constant_override("separation", 10)
+	plate.add_child(plate_column)
 
 	_end_title = Label.new()
 	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(_end_title, 48, Color(0.9, 0.22, 0.18), 6)
-	box.add_child(_end_title)
+	_end_title.add_theme_font_override("font", _pause_font())
+	_style_label(_end_title, 56, Color(0.85, 0.28, 0.24), 6)
+	plate_column.add_child(_end_title)
 
 	_end_hint = Label.new()
 	_end_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(_end_hint, 18, FONT_DIM, 3)
-	box.add_child(_end_hint)
+	_style_label(_end_hint, 18, Color(0.79, 0.71, 0.55), 3)
+	plate_column.add_child(_end_hint)
 
 	_end_btn_load = _make_menu_button("ЗАГРУЗИТЬ ПОСЛЕДНЕЕ СОХРАНЕНИЕ")
 	_end_btn_load.pressed.connect(_on_end_load)
@@ -1049,7 +1070,7 @@ func _show_end_screen(win: bool) -> void:
 	_end_screen_shown = true
 	if win:
 		_end_title.text = "ДЕРЕВНЯ ЧИСТА"
-		_end_title.add_theme_color_override("font_color", Color(0.3, 0.85, 0.35))
+		_end_title.add_theme_color_override("font_color", Color(0.55, 0.9, 0.68))
 		_end_hint.text = "Все роботы уничтожены."
 		_end_btn_load.visible = false
 		_end_btn_restart.visible = true

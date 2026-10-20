@@ -596,7 +596,7 @@ func dump_critical_error(error_context: String, script_origin: String = "Unknown
 	dump.append("  - Process Time (Frametime)     : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0))
 	dump.append("  - Physics Time                 : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0))
 	dump.append("  - VRAM (Video Memory Used)     : %.2f MB" % float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)))
-	dump.append("  - RAM (Static System Memory)   : %.2f MB" % (float(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024.0))
+	dump.append("  - RAM (Static System Memory)   : %.2f MB" % (float(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024.0 / 1024.0))
 	dump.append("  - Total Active Nodes in Hierarchy: %d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	dump.append("  - Dead Nodes (Orphans) In Limbo: %d" % Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 	dump.append("  - Engine Time Scale            : %.3f" % Engine.time_scale)
@@ -639,7 +639,6 @@ func _ensure_log_file() -> FileAccess:
 	if _log_file == null and _log_path == LOG_FILE_PATH:
 		_log_path = "user://ai_debug.log"
 		_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
-	return _log_file
 	return _log_file
 
 
