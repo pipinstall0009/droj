@@ -25,6 +25,15 @@ const DOT_DONE := Color(0.18, 0.19, 0.24)
 const FONT_RED := Color(0.95, 0.5, 0.45)
 const FONT_MAIN := Color(0.92, 0.92, 0.88)
 const FONT_DIM := Color(0.72, 0.74, 0.8)
+## Палитра паузы — та же, что у главного меню (лёд, сталь, золото).
+const PAUSE_STEEL := Color(0.10, 0.13, 0.18, 0.95)
+const PAUSE_STEEL_HOVER := Color(0.16, 0.22, 0.30, 0.97)
+const PAUSE_EDGE := Color(0.55, 0.72, 0.90, 0.55)
+const PAUSE_EDGE_HOVER := Color(0.80, 0.68, 0.42, 0.9)
+const PAUSE_ICE := Color(0.86, 0.96, 1.0)
+const PAUSE_PLATE := Color(0.07, 0.10, 0.15, 0.92)
+const PAUSE_SERIF: Array[String] = ["Georgia", "Palatino Linotype", "Times New Roman"]
+
 
 const HP_LAG_DURATION := 0.4         # скорость «догоняния» выгорающей подложки
 const BOSS_IDLE_FADE_TIME := 4.5     # сек без урона — кинематографичное растворение
@@ -48,6 +57,7 @@ var hint_label: Label
 var dots_box: HBoxContainer
 var pause_dim: ColorRect
 var pause_title: Label
+var pause_plate: Panel
 var pause_hint: Label
 var context_toast: Label
 var blood_vignette: ColorRect
@@ -372,26 +382,49 @@ func _initialize_ui_nodes() -> void:
 
 	# --- Пауза-меню.
 	pause_dim = ColorRect.new()
-	# Имя нужно белому списку детектора оверлеев BugTracker.
 	pause_dim.name = "pause_dim"
 	pause_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pause_dim.color = Color(0, 0, 0, 0.72)
+	pause_dim.color = Color(0.01, 0.02, 0.04, 0.78)
 	pause_dim.visible = false
 	root.add_child(pause_dim)
+
+	# Ледяная плашка под заголовком — та же геометрия, что у «ДРОЖИ» в меню.
+	pause_plate = Panel.new()
+	pause_plate.name = "pause_plate"
+	pause_plate.set_anchors_preset(Control.PRESET_CENTER)
+	pause_plate.size = Vector2(440, 152)
+	pause_plate.position = Vector2(-220, -176)
+	var plate_box := StyleBoxFlat.new()
+	plate_box.bg_color = PAUSE_PLATE
+	plate_box.border_color = PAUSE_EDGE
+	plate_box.set_border_width_all(2)
+	plate_box.set_corner_radius_all(6)
+	plate_box.shadow_color = Color(0, 0, 0, 0.55)
+	plate_box.shadow_size = 10
+	pause_plate.add_theme_stylebox_override("panel", plate_box)
+	pause_plate.visible = false
+	root.add_child(pause_plate)
+
 	pause_title = Label.new()
 	pause_title.set_anchors_preset(Control.PRESET_CENTER)
-	pause_title.offset_top = -80
+	pause_title.offset_left = -220
+	pause_title.offset_right = 220
+	pause_title.offset_top = -158
 	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_title.text = "ПАУЗА"
-	_style_label(pause_title, 54, Color(0.9, 0.9, 0.95), 5)
+	pause_title.add_theme_font_override("font", _pause_font())
+	_style_label(pause_title, 56, PAUSE_ICE, 5)
 	pause_title.visible = false
 	root.add_child(pause_title)
+
 	pause_hint = Label.new()
 	pause_hint.set_anchors_preset(Control.PRESET_CENTER)
-	pause_hint.offset_top = 20
+	pause_hint.offset_left = -260
+	pause_hint.offset_right = 260
+	pause_hint.offset_top = -76
 	pause_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_hint.text = "ESC — продолжить  ·  Ctrl+R — заново"
-	_style_label(pause_hint, 20, FONT_DIM, 3)
+	_style_label(pause_hint, 18, Color(0.79, 0.71, 0.55), 3)
 	pause_hint.visible = false
 	root.add_child(pause_hint)
 
@@ -481,6 +514,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_game_state_changed(new_state: String) -> void:
 	var paused: bool = new_state == "PAUSE_MENU"
 	pause_dim.visible = paused
+	pause_plate.visible = paused
 	pause_title.visible = paused
 	pause_hint.visible = paused
 	pause_menu_box.visible = paused and not _save_overlay_open
@@ -907,13 +941,41 @@ func _on_save_slot_pressed(slot: int) -> void:
 func _make_menu_button(text: String) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.custom_minimum_size = Vector2(300, 46)
+	btn.custom_minimum_size = Vector2(320, 48)
 	btn.add_theme_font_size_override("font_size", 20)
+	btn.add_theme_font_override("font", _pause_font())
 	btn.add_theme_color_override("font_color", FONT_MAIN)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.85, 0.4))
-	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.7, 0.2))
-	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.85, 0.4))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.88, 0.5))
+	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.72, 0.22))
+	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.88, 0.5))
+	btn.add_theme_stylebox_override("normal", _pause_button_box(PAUSE_STEEL, PAUSE_EDGE, 1.0))
+	btn.add_theme_stylebox_override("hover", _pause_button_box(PAUSE_STEEL_HOVER, PAUSE_EDGE_HOVER, 2.0))
+	btn.add_theme_stylebox_override("pressed", _pause_button_box(PAUSE_STEEL_HOVER.darkened(0.15), PAUSE_EDGE_HOVER, 2.0))
+	btn.add_theme_stylebox_override("focus", _pause_button_box(Color(0, 0, 0, 0), PAUSE_EDGE_HOVER, 1.0))
 	return btn
+
+
+## Серифный шрифт паузы — тот же набор, что у меню (системные, без ассетов).
+func _pause_font() -> Font:
+	var font := SystemFont.new()
+	font.font_names = PAUSE_SERIF
+	return font
+
+
+## Кованая плашка кнопки: сталь + ледяная кромка, на наведении — золото.
+func _pause_button_box(fill: Color, edge: Color, edge_width: float) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(int(edge_width))
+	box.set_corner_radius_all(3)
+	box.content_margin_left = 18.0
+	box.content_margin_right = 18.0
+	box.content_margin_top = 10.0
+	box.content_margin_bottom = 10.0
+	box.shadow_color = Color(0, 0, 0, 0.45)
+	box.shadow_size = 6
+	return box
 
 
 func _format_playtime(seconds: float) -> String:
