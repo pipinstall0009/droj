@@ -5,6 +5,7 @@ class_name WorldBuilder
 ## Отвечает ТОЛЬКО за мир/окружение; игрока и врагов НЕ создаёт.
 
 # Половина стороны карты (±90 м): экспансия до 180×180.
+const WorldMaterials := preload("res://scripts/world/props/world_materials.gd")
 const WORLD_EXTENT: float = 180.0
 
 # --- Профиль дорогой графики ------------------------------------------------
@@ -33,10 +34,11 @@ var _lamp_lights: Array[OmniLight3D] = []
 # меньше узлов ресурсов, шанс на авто-батчинг draw calls). Ключ обязан
 # соответствовать параметрам: повторный вызов с тем же ключом возвращает
 # уже созданный ресурс и НЕ перезаписывает его параметры.
-var _materials: Dictionary = {}
+var _materials := WorldMaterials.new()
 
-# Карта микрорельефа — общая на весь мир, создаётся лениво при первом материале.
-var _detail_noise: NoiseTexture2D
+
+func _init() -> void:
+	_materials.enable_detail = ENABLE_MATERIAL_DETAIL
 
 # Корень сцены (World3D) для Environment/освещения и контейнер $World для геометрии.
 var _world_root: Node3D
@@ -301,54 +303,7 @@ func _far_from_other_spawns(spawns: Array, pos: Vector3) -> bool:
 func _get_or_create_material(key: StringName, albedo: Color, roughness: float = 1.0,
 		metallic: float = 0.0, emission: Color = Color.BLACK,
 		emission_energy: float = 0.0) -> StandardMaterial3D:
-	if _materials.has(key):
-		var cached := _materials[key] as StandardMaterial3D
-		if not cached.albedo_color.is_equal_approx(albedo):
-			push_warning("Material cache: key '%s' reused with different albedo — keeping first version." % key)
-		return cached
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = albedo
-	mat.roughness = roughness
-	mat.metallic = metallic
-	if ENABLE_MATERIAL_DETAIL:
-		# Шероховатость перестаёт быть константой и «играет» по поверхности.
-		# Трипланар в мировых координатах обязателен: иначе одна и та же
-		# текстура растянется на 90-метровом полу и сожмётся в неразличимое
-		# пятно на бочке. Он же снимает зависимость от UV, которых у примитивов
-		# нет вовсе.
-		mat.roughness_texture = _get_detail_noise()
-		mat.uv1_triplanar = true
-		mat.uv1_world_triplanar = true
-		mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission
-		mat.emission_energy_multiplier = emission_energy
-	_materials[key] = mat
-	return mat
-
-
-## Карта микрорельефа, одна на весь мир. Градиент поджат в верхнюю часть
-## диапазона: шум должен разнообразить шероховатость, а не превратить все
-## поверхности в глянец (белый = 1.0 = исходная шероховатость без изменений).
-func _get_detail_noise() -> NoiseTexture2D:
-	if _detail_noise != null:
-		return _detail_noise
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise.frequency = 0.035
-	noise.fractal_octaves = 4
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.72, 0.72, 0.72))
-	ramp.set_color(1, Color(1.0, 1.0, 1.0))
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.seamless = true
-	tex.noise = noise
-	tex.color_ramp = ramp
-	_detail_noise = tex
-	return tex
+	return _materials.get_or_create(key, albedo, roughness, metallic, emission, emission_energy)
 
 
 # ------------------------------------------------------------------ графика
