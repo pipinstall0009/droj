@@ -1,4 +1,5 @@
 extends RefCounted
+const MaterialKit := preload("res://scripts/common/material_kit.gd")
 ## ============================================================================
 ## HERO MODEL — процедурная low-poly модель главного героя в духе референса:
 ## странник в кожаном плаще, меховая накидка, капюшон, пояс с сумками,
@@ -100,8 +101,8 @@ static func build(parent: Node3D) -> Node3D:
 	_part(sword, "Guard", Vector3(0.24, 0.05, 0.06), Vector3(0.0, 0.0, 0.0), steel)
 	_part(sword, "Hilt", Vector3(0.06, 0.17, 0.06), Vector3(0.0, -0.1, 0.0), leather)
 	_part(sword, "Pommel", Vector3(0.08, 0.08, 0.08), Vector3(0.0, -0.2, 0.0), steel)
-	# ???? ?????? ?????: 45 ??????? ? ??????? ????? ???? ?????? draw call,
-	# ? ????? ?????? ???????? ?? ????????? ? ?????????? ??????.
+	# Тени частей сняты: 45 частей модели дают лишние draw call,
+	# а тени мелких деталей не читаются на снегу и стоят кадров.
 	for node in parent.find_children("*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return sword
@@ -122,12 +123,4 @@ static func _part(parent: Node3D, part_name: String, size: Vector3, at: Vector3,
 
 static func _mat(color: Color, roughness: float, metallic: float = 0.0,
 		emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission
-		mat.emission_energy_multiplier = emission_energy
-	return mat
+	return MaterialKit.flat(color, roughness, metallic, emission, emission_energy)

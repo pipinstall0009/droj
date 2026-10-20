@@ -13,6 +13,7 @@ enum LootType { HEALTH_POTION, COIN, GEM }
 const SPAWN_RADIUS := 0.8
 const PICKUP_RADIUS := 1.5
 const MAX_LOOT := 50
+const PlayerQuery := preload("res://scripts/common/player_query.gd")
 
 var _loot_items: Array[LootItem] = []
 var _player_ref: AdvancedPlayerController
@@ -20,10 +21,7 @@ var _player_ref: AdvancedPlayerController
 
 func _ready() -> void:
 	# Найти игрока (для физики подбора).
-	for node in get_tree().get_nodes_in_group("player"):
-		if node is AdvancedPlayerController:
-			_player_ref = node
-			break
+	_player_ref = PlayerQuery.find_player(get_tree())
 	
 	# Подписка на смерть игрока через шину — без жёсткой ссылки.
 	if is_instance_valid(EventBus):

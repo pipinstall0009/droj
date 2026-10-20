@@ -21,6 +21,7 @@ const HeroModel := preload("res://scripts/player/hero_model.gd")
 signal rhythm_event(state: String, combo_step: int)
 signal attacked(enemy: Node)
 signal dash_started(direction: Vector3)
+signal dash_cooldown_changed(value: float)
 signal camera_impulse(direction: Vector3, strength: float)
 
 # --- Рывок (Fluid Dash).
@@ -209,35 +210,6 @@ func _build_player_model() -> void:
 	_sword = HeroModel.build(model)
 
 
-func _make_material(color: Color, roughness: float, metallic: float = 0.0,
-		emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission
-		mat.emission_energy_multiplier = emission_energy
-	return mat
-
-
-## Часть модели: коробка с общим материалом внутри родителя.
-## ????? ??????: ??????? ? ????? ??????????. ?????????? ???? ? ??????
-## ???????????? ????? (???? ? A-????, ?????? ?????).
-func _add_part(parent: Node3D, part_name: String, size: Vector3, at: Vector3,
-		mat: Material) -> MeshInstance3D:
-	var inst := MeshInstance3D.new()
-	inst.name = part_name
-	var box := BoxMesh.new()
-	box.size = size
-	inst.mesh = box
-	inst.material_override = mat
-	inst.position = at
-	parent.add_child(inst)
-	return inst
-
-
 func _build_camera() -> void:
 	_rig = Node3D.new()
 	_rig.name = "CameraRig"
@@ -295,7 +267,10 @@ func _process(delta: float) -> void:
 
 func _update_timers(delta: float) -> void:
 	_combat.tick(delta)
+	var old_dash_cd := dash_cd
 	dash_cd = maxf(0.0, dash_cd - delta)
+	if dash_cd != old_dash_cd:
+		dash_cooldown_changed.emit(dash_cd)
 	if _invulnerable:
 		_invuln_timer -= delta
 		if _invuln_timer <= 0.0:
@@ -438,6 +413,7 @@ func _start_dash() -> void:
 	_dash_dir = wish
 	_dash_timer = DASH_DURATION
 	dash_cd = DASH_COOLDOWN
+	dash_cooldown_changed.emit(dash_cd)
 	# I-Frames: урон игнорируется + проход сквозь врагов (безопасная маска коллизий).
 	_invulnerable = true
 	_invuln_timer = DASH_IFRAMES

@@ -1,5 +1,6 @@
 class_name PostProcessingFX
 extends Node
+const PlayerQuery := preload("res://scripts/common/player_query.gd")
 ## ============================================================================
 ## POST-PROCESSING FX — DoF, Chromatic Aberration, Film Grain, Vignette
 ## CLASS: PostProcessingFX (Attached to World/Scene)
@@ -41,6 +42,7 @@ var _current_vignette: float = 0.4
 const QUAD_DISTANCE := 0.5
 
 var _camera: Camera3D = null
+var _camera_attach_attempted: bool = false
 
 func _ready() -> void:
 	_setup_post_processing()
@@ -57,7 +59,8 @@ func _process(delta: float) -> void:
 	# Пока квад не подвешен к камере — держим его выключенным.
 	var attached: bool = _fx_quad.get_parent() is Camera3D
 	_fx_quad.visible = attached
-	if not attached:
+	if not attached and not _camera_attach_attempted:
+		_camera_attach_attempted = true
 		_try_attach_to_camera()
 	elif _camera == null or not is_instance_valid(_camera):
 		_try_attach_to_camera()
@@ -139,8 +142,8 @@ func _load_or_create_postprocess_shader() -> Shader:
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
-// Постпроцесс читает уже отрендеренный кадр из экранного буфера.
-uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+// Постпроцесс читает уже отрендеренный кадр из экранного буфера через встроенную SCREEN_TEXTURE.
+uniform sampler2D screen_tex : repeat_disable, filter_linear;
 
 uniform float dof_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float chromatic_aberration : hint_range(0.0, 0.01) = 0.002;
@@ -148,13 +151,13 @@ uniform float film_grain : hint_range(0.0, 0.1) = 0.03;
 uniform float vignette_intensity : hint_range(0.0, 1.0) = 0.4;
 
 void fragment() {
-	// UV квада -> координаты экрана.
-	vec2 screen_uv = UV;
-	vec3 color = texture(screen_tex, screen_uv).rgb;
+	// SCREEN_UV -> координаты экрана.
+	vec2 screen_uv = SCREEN_UV;
+	vec3 color = texture(SCREEN_TEXTURE, screen_uv).rgb;
 
 	// Размер экранной текстуры. SCREEN_PIXEL_SIZE существует только
 	// в vertex-функции, поэтому во fragment берём размер из сэмплера.
-	vec2 screen_size = vec2(textureSize(screen_tex, 0));
+	vec2 screen_size = vec2(textureSize(SCREEN_TEXTURE, 0));
 	vec2 texel = 1.0 / max(screen_size, vec2(1.0));
 
 	vec2 center = screen_uv - vec2(0.5);
@@ -163,8 +166,8 @@ void fragment() {
 	// Chromatic Aberration: разводим каналы по радиусу от центра.
 	if (chromatic_aberration > 0.0) {
 		vec2 offset = center * chromatic_aberration * dist * 4.0;
-		float r = texture(screen_tex, screen_uv + offset).r;
-		float b = texture(screen_tex, screen_uv - offset).b;
+		float r = texture(SCREEN_TEXTURE, screen_uv + offset).r;
+		float b = texture(SCREEN_TEXTURE, screen_uv - offset).b;
 		color.r = mix(color.r, r, 0.85);
 		color.b = mix(color.b, b, 0.85);
 	}
@@ -174,10 +177,10 @@ void fragment() {
 		// SCREEN_PIXEL_SIZE доступен только в vertex — во fragment
 		// используем размер экранной текстуры (texel).
 		vec2 px = texel * 2.0;
-		vec3 blur_color = texture(screen_tex, screen_uv + vec2(px.x, 0.0)).rgb
-			+ texture(screen_tex, screen_uv - vec2(px.x, 0.0)).rgb
-			+ texture(screen_tex, screen_uv + vec2(0.0, px.y)).rgb
-			+ texture(screen_tex, screen_uv - vec2(0.0, px.y)).rgb;
+		vec3 blur_color = texture(SCREEN_TEXTURE, screen_uv + vec2(px.x, 0.0)).rgb
+			+ texture(SCREEN_TEXTURE, screen_uv - vec2(px.x, 0.0)).rgb
+			+ texture(SCREEN_TEXTURE, screen_uv + vec2(0.0, px.y)).rgb
+			+ texture(SCREEN_TEXTURE, screen_uv - vec2(0.0, px.y)).rgb;
 		blur_color *= 0.25;
 		float blur = smoothstep(0.4, 0.8, dist) * dof_strength;
 		color = mix(color, blur_color, blur);
@@ -256,10 +259,7 @@ func apply_game_effects() -> void:
 
 
 func _get_player() -> AdvancedPlayerController:
-	for node in get_tree().get_nodes_in_group("player"):
-		if node is AdvancedPlayerController:
-			return node
-	return null
+	return PlayerQuery.find_player(get_tree())
 
 
 # ========================================================================

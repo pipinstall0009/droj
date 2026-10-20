@@ -14,6 +14,7 @@ extends CanvasLayer
 ## ============================================================================
 
 const PlayerController := preload("res://scripts/advanced_player_controller.gd")
+const PlayerQuery := preload("res://scripts/common/player_query.gd")
 
 const MINIMAP_SIZE: float = 180.0
 const MINIMAP_MARGIN: Vector2 = Vector2(28.0, 22.0)
@@ -116,7 +117,7 @@ func _build_quest() -> void:
 	_add_label(_quest_panel, "ЭХО ЛЕДНИКОВ", 17, TEXT, Vector2(20.0, 32.0))
 	_add_label(_quest_panel, "ЦЕЛЬ:", 13, TEXT_DIM, Vector2(20.0, 62.0))
 	_objective_label = _add_label(_quest_panel, "—", 14, TEXT, Vector2(20.0, 80.0))
-	_progress_label = _add_label(_quest_panel, "ЗАЧИЩЕНО: 0 / 12", 12, GOLD, Vector2(20.0, 98.0))
+	_progress_label = _add_label(_quest_panel, "ЗАЧИЩЕНО: 0 / %d" % TargetManager.total_targets, 12, GOLD, Vector2(20.0, 98.0))
 
 
 func _build_vitals() -> void:
@@ -203,10 +204,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	if _player == null:
-		for node in get_tree().get_nodes_in_group("player"):
-			if node is PlayerController:
-				_player = node
-				break
+		_player = PlayerQuery.find_player(get_tree())
 	if _player != null and is_instance_valid(_player):
 		var cd: float = float(_player.get("dash_cd"))
 		_vitals.stamina = clampf(1.0 - cd / PlayerController.DASH_COOLDOWN, 0.0, 1.0)
@@ -224,10 +222,8 @@ func _process(_delta: float) -> void:
 func _collect_enemies() -> void:
 	var points: Array[Vector2] = []
 	var center := _minimap.player_position
-	for node in get_tree().get_nodes_in_group("enemies"):
-		if not is_instance_valid(node):
-			continue
-		var pos: Vector3 = (node as Node3D).global_position
+	for node in PlayerQuery.collect_enemies(get_tree()):
+		var pos: Vector3 = node.global_position
 		var offset := Vector2(pos.x - center.x, pos.z - center.y)
 		if offset.length() <= MAP_VIEW_RADIUS:
 			points.append(offset)
@@ -287,14 +283,14 @@ class MinimapView extends Control:
 		var r: float = minf(size.x, size.y) * 0.5
 		var scale: float = (r - 16.0) / view_radius
 
-		# ????????? ?????? ????? ? ?????????? ? ????.
+		# Основа карты: пергамент с затемнением по краю.
 		draw_circle(c, r - 3.0, Color(0.80, 0.80, 0.76))
 		for i in 5:
 			draw_arc(c, r - 3.0 - float(i) * 5.0, 0.0, TAU, 64,
 				Color(0.5, 0.52, 0.52, 0.05), 5.0, true)
 
 		var ink := Color(0.40, 0.42, 0.46, 0.75)
-		# ?????? ?????? ? ????????? ? ???? ? ??????????????? ?????? ?????????.
+		# Горные гряды и река — намёк на рельеф вокруг лагеря.
 		_draw_peak(c + Vector2(-27.0, -30.0), 20.0, ink)
 		_draw_peak(c + Vector2(8.0, -46.0), 15.0, ink)
 		_draw_peak(c + Vector2(-5.0, 8.0), 11.0, Color(0.40, 0.42, 0.46, 0.5))
@@ -305,23 +301,23 @@ class MinimapView extends Control:
 		draw_polyline(river, Color(0.44, 0.56, 0.66, 0.7), 2.0, true)
 		draw_circle(c + Vector2(-46.0, 30.0), 12.0, Color(0.36, 0.42, 0.36, 0.35))
 
-		# ????? ??????? ? ????.
+		# Метки деревни и арки.
 		_draw_house(c + Vector2(-38.0, 22.0))
 		_draw_arch(c + Vector2(40.0, -10.0))
 
-		# ????? ? ??????? ??????.
+		# Враги в радиусе обзора.
 		for offset in enemies:
 			var p: Vector2 = c + offset * scale
 			draw_circle(p, 2.6, Color(0.72, 0.12, 0.1, 0.95))
 
-		# ????? ? ??????? ? ?????.
+		# Игрок в центре — стрелка по курсу.
 		var dir := Vector2(sin(player_yaw), -cos(player_yaw))
 		var side := Vector2(-dir.y, dir.x)
 		draw_colored_polygon(PackedVector2Array([
 			c + dir * 8.0, c - dir * 5.0 + side * 5.0, c - dir * 5.0 - side * 5.0,
 		]), Color(0.2, 0.42, 0.72, 1.0))
 
-		# ?????? ?????? ? ??????.
+		# Кольцо карты с засечками.
 		draw_arc(c, r - 2.0, 0.0, TAU, 96, Color(0.78, 0.66, 0.42, 0.98), 3.0, true)
 		draw_arc(c, r - 6.0, 0.0, TAU, 96, Color(0.05, 0.06, 0.08, 0.9), 4.0, true)
 		draw_arc(c, r - 10.0, 0.0, TAU, 96, Color(0.45, 0.37, 0.24, 0.8), 1.5, true)
@@ -336,7 +332,7 @@ class MinimapView extends Control:
 				tick + Vector2(0.0, 3.0), tick + Vector2(-3.0, 0.0),
 			]), Color(0.86, 0.74, 0.5, 0.95))
 
-	## ?????? ??? ???????: ?????? ? ??? ??????? ??????.
+	## Остриё горной гряды: ломаная из трёх точек.
 	func _draw_peak(base: Vector2, height: float, color: Color) -> void:
 		var left := base + Vector2(-height * 0.9, 0.0)
 		var right := base + Vector2(height * 0.9, 0.0)

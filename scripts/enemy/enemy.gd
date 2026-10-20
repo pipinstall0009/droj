@@ -1,5 +1,6 @@
 class_name Enemy
 extends CharacterBody3D
+const PlayerQuery := preload("res://scripts/common/player_query.gd")
 
 # --- Constants (CONSPECT 6.2 / 13.3 / 6.9) ---
 const SPEED: float = 2.6
@@ -295,11 +296,7 @@ func get_player() -> Node3D:
 	if _player_check_cooldown > 0.0:
 		return null
 	_player_check_cooldown = PLAYER_RECHECK_INTERVAL
-	var players: Array[Node] = get_tree().get_nodes_in_group("player")
-	if players.size() > 0:
-		_player = players[0] as Node3D
-	else:
-		_player = null
+	_player = PlayerQuery.find_player(get_tree()) as Node3D
 	return _player
 
 

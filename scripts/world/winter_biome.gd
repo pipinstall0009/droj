@@ -59,6 +59,9 @@ var _stats_timer: float = 0.0
 
 
 func _ready() -> void:
+	# Цели выставляем ДО постройки HUD: стартовая надпись «ЗАЧИЩЕНО 0 / N»
+	# берёт число из TargetManager и не должна показывать дефолтные 8.
+	TargetManager.total_targets = TOTAL_TARGETS
 	_seed = _resolve_seed()
 	# Загрузка из сохранения: сид нужен ДО генерации рельефа, позиция игрока
 	# применится после спавна (см. ниже).
@@ -209,8 +212,8 @@ func _hide_legacy_hud() -> void:
 			_ui.blade_rect.get_parent(), _ui.context_toast]:
 		if widget is CanvasItem:
 			(widget as CanvasItem).visible = false
-	# ?????? ????? ????????: UIDirector ????? ????? ???????? ????, ? ??????
-	# ??????? (???? ? ??????, ??????) ????????? ?????? ?????? HUD.
+	# Тексты старых виджетов чистим: UIDirector может показать их снова, а поверх
+	# их места (слоты, здоровье) рисует новый HUD.
 	_ui.hint_label.text = ""
 	_ui.coins_label.text = ""
 	_ui.player_hp_label.text = ""

@@ -26,6 +26,7 @@ const MAP_TEXTURE_SIZE := 240
 const MAP_HALF := 120.0
 
 const BiomeMap := preload("res://scripts/world/biome_map.gd")
+const PlayerQuery := preload("res://scripts/common/player_query.gd")
 
 var _radar_rect: TextureRect
 var _map_texture: ImageTexture
@@ -124,10 +125,7 @@ func _create_map_texture() -> ImageTexture:
 func _process(delta: float) -> void:
 	# Ищем игрока один раз.
 	if _player_ref == null:
-		for node in get_tree().get_nodes_in_group("player"):
-			if node is AdvancedPlayerController:
-				_player_ref = node
-				break
+		_player_ref = PlayerQuery.find_player(get_tree())
 	# Кэш врагов обновляем 10 Гц вместо 60 — этого достаточно
 	# для миникарты (180px круг, враг виден как точка 4px).
 	_update_enemy_cache(delta)
