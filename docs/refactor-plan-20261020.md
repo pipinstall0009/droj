@@ -11,8 +11,8 @@
 | Мёртвые функции в контроллере | 2 (`_make_material`, `_add_part`) | 0 |
 | Комментарии, затёртые в `????` | 18 строк в 6 файлах | 0 |
 | Стартовая надпись квеста | жёстко «0 / 12» | из `TargetManager.total_targets` |
-| Тесты | 20 | **20/20 PASS, SCRIPT ERROR = 0** |
-| Коммит | — | `22554a8`, 15 файлов, +112 / −92 |
+| Тесты | 20 | **22/22 PASS, SCRIPT ERROR = 0** |
+| Коммит | — | `22554a8`, 15 файлов, +112 / −92; далее `857c4c1`, `f3ac7b8`, `1e59dfe` |
 
 Поведение игры не менялось: это переносы кода, удаление неиспользуемого и восстановление
 текста комментариев.
@@ -162,3 +162,42 @@ godot --headless --path . res://scenes/tests/<test>.tscn --quit-after 900
 
 Метод проверки, который **не** подходит: `--check-only --script` — в этом режиме не поднимаются
 autoload'ы, и любой скрипт с `EventBus`/`BugTracker` даёт ложный «Identifier not found».
+
+---
+
+## 8. Дополнение: волны 2 и 3.1–3.2 выполнены (20.10.2026)
+
+### 8.1 Чистка — `857c4c1`
+Удалено 74 файла / −3.4 МБ: `Plan.txt`, 3 дубля meshy-превью, `trees_sheet_src.png`,
+`textures/gen/*.png` (11), `assets/_unity_farm`, `assets/_tiled_farm`,
+`scripts/tools/bone_dumper.gd`. Упоминания утилиты в
+`docs/player-rig-requirements.md` и в предупреждении `PlayerAnimationController`
+переписаны: указан `git show 070f862:...` вместо «запусти удалённый файл».
+Kenney-паки (32.8 МБ) не тронуты — ждут решения владельца.
+
+### 8.2 Материалы — `f3ac7b8`
+`scripts/world/props/world_materials.gd`: кэш «ключ → один Resource», ленивая
+текстура микрорельефа, трипланар, emission. `world_builder` 1322 → 1272,
+`_get_or_create_material` стал однострочным делегатом, `enable_detail` берётся
+из `ENABLE_MATERIAL_DETAIL` в `_init`.
+Новый тест `test_world_materials`: кэш, неизменность первого материала,
+эмиссия, трипланар (5 проверок).
+
+### 8.3 Страж стиля — `f3ac7b8`
+`test_style_guard`: обходит `scripts/` и `tests/` (107 файлов), ищет «????» и BOM.
+Ловит именно тот класс порчи, что случился от ASCII-патчей. Себя и сторонний
+`mcp_interaction_server.gd` пропускает.
+
+### 8.4 Свет — `1e59dfe`
+`scripts/world/winter_light.gd`: `build_environment(root, expensive_gi)` (106 строк)
+и `build_lights(root)`. `world_builder` 1277 → 1158. Код перенесён дословно,
+числа не менялись (луна 1.35, ambient 0.9, ACES 1.2, туман 0.014).
+
+### 8.5 Что осталось
+- `world_builder` 1158: следующий шаг — layout (`:97–297`), его держит `test_layout`.
+  До этого стоит вынести мелкие `_build_*` пропсы (фонарь 61, бочка 58, дом 50).
+- `ui_director.gd` 1015: пауза и экран победы — визуальная работа, нужен референс
+  или явное «делай как меню».
+- `bug_tracker.gd` 823: вынести `dump_*` в `debug_dump.gd`.
+- Kenney-паки, аудио-API, чужие правки в `bug_tracker`/`world`, судьба `hud_senior` —
+  по-прежнему за владельцем.
