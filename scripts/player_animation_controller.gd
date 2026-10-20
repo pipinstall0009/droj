@@ -111,7 +111,7 @@ func setup(mesh_root: Node) -> void:
 
 	_resolve_clips()
 	if _clip.is_empty():
-		push_warning("[PlayerAnimationController] No known clips matched — BONES fallback. Run bone_dumper.")
+		push_warning("[PlayerAnimationController] No known clips matched — BONES fallback. Имена костей: docs/player-rig-requirements.md.")
 		_mode = Mode.BONES
 		return
 
