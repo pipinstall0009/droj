@@ -313,7 +313,9 @@ func _build_chunk(cell: Vector2i) -> void:
 			if spot == null:
 				break
 			var world_xz := Vector3(origin.x + spot.x, 0.0, origin.z + spot.z)
-			var gen: Node3D = def["script"].new()
+			var gen := (def["script"] as GDScript).new() as Node3D
+			if gen == null:
+				continue
 			# Имя детерминированное: без него Godot нумерует узлы глобальным
 			# счётчиком и дерево чанка перестаёт быть воспроизводимым.
 			gen.name = "Prop_%d_%d" % [type_index, i]
@@ -411,7 +413,13 @@ func _get_prototype(script: GDScript, type_index: int, variant: int) -> Array:
 	var key := "%d_%d" % [type_index, variant]
 	if _prototypes.has(key):
 		return _prototypes[key]
-	var gen: Node3D = script.new()
+	# new() на GDScript возвращает Object: без явного приведения Godot
+	# отказывает в присваивании в типизированную переменную Node3D.
+	var gen := script.new() as Node3D
+	if gen == null:
+		push_warning("[CHUNKS] генератор типа %d не является Node3D — пропуск" % type_index)
+		_prototypes[key] = []
+		return _prototypes[key]
 	gen.setup(world_seed * 131 + type_index * 17 + variant * 1013)
 	gen.build()
 	var parts: Array = []
