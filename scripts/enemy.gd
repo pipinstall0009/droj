@@ -5,7 +5,7 @@ extends Node3D
 var max_health := 100
 var current_health := max_health
 
-take_damage(amount):
+func take_damage(amount):
     current_health -= amount
     if current_health <= 0:
         queue_free()
