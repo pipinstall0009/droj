@@ -9,6 +9,16 @@ extends Control
 ##
 ## Вся графика, кроме фона, рисуется кодом (CanvasItem.draw_*): рамки, скосы,
 ## заклёпки, руны, ледяные сколы. Фон — сгенерированная картина в assets/ui.
+##
+## Глобальные системы, к которым подключено меню:
+##   • GameStateManager — меню переводит приложение в MAIN_MENU и слушает
+##     state_changed, чтобы вернуть фокус, когда игра выходит в меню;
+##   • MenuStateMachine — стек экранов: каждое окно это состояние MAIN/SAVES/
+##     SETTINGS/CREDITS, «назад» и Esc идут через request_back;
+##   • EventBus — прогресс зачистки и завершение уровня показываются тостом;
+##   • SaveManager — пергамент и окно сохранений читают слоты;
+##   • SettingsManager — окно настроек пишет значения сразу;
+##   • TargetManager / QuestManager / InventoryManager — статистика и галерея.
 ## ============================================================================
 
 const TITLE := "ДРОЖЬ"
@@ -36,8 +46,55 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_font = _make_font()
 	_build_ui()
+	_connect_global_systems()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+## Подключение к глобальным системам: состояние приложения, стек экранов
+## меню и шина событий. Все соединения проверяются на существование, чтобы
+## меню не падало, если автолоад отключён в тестовой сцене.
+func _connect_global_systems() -> void:
+	if GameStateManager.has_signal("state_changed"):
+		GameStateManager.state_changed.connect(_on_app_state_changed)
+	if MenuStateMachine.has_signal("back_pressed"):
+		MenuStateMachine.back_pressed.connect(_on_menu_back_requested)
+	# Стек экранов не сбрасываем здесь: UIManager слушает state_changed и
+	# пересоздаёт экран, а меню в этот момент ещё не достроено.
+	if EventBus.has_signal("target_progress_changed"):
+		EventBus.target_progress_changed.connect(_on_target_progress_changed)
+	if EventBus.has_signal("level_completed"):
+		EventBus.level_completed.connect(_on_level_completed)
+
+
+## Приложение вернулось в меню (из паузы, смерти или победы): обновляем
+## пергамент и возвращаем фокус на первую кнопку.
+func _on_app_state_changed(new_state: GameStateManager.GameState) -> void:
+	if new_state != GameStateManager.GameState.MAIN_MENU:
+		return
+	_update_parchment()
+	_refresh_location_ui()
+	if _overlay == null and not _buttons.is_empty() and is_instance_valid(_buttons[0]):
+		_buttons[0].grab_focus()
+
+
+## «Назад» из стека экранов меню: закрывает открытое окно, а если окна нет —
+## ничего не делает (из главного меню назад некуда).
+func _on_menu_back_requested() -> void:
+	if _overlay != null and is_instance_valid(_overlay):
+		_overlay.close()
+
+
+## Прогресс зачистки из EventBus: тост в меню, чтобы игрок видел, сколько
+## целей осталось, не заходя в статистику.
+func _on_target_progress_changed(cleared: int, total: int) -> void:
+	if total <= 0:
+		return
+	_show_toast("ЗАЧИЩЕНО ЦЕЛЕЙ: %d ИЗ %d" % [cleared, total])
+
+
+func _on_level_completed() -> void:
+	_show_toast("УРОВЕНЬ ЗАЧИЩЕН")
 
 
 # ------------------------------------------------------------------ сборка
@@ -116,14 +173,24 @@ func _build_ui() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_toast)
 
+	# Слой окон поверх меню: окна добавляются сюда, чтобы всегда быть сверху.
+	_overlay_layer = Control.new()
+	_overlay_layer.name = "OverlayLayer"
+	_overlay_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_overlay_layer)
+
 
 func _build_buttons() -> void:
 	var items: Array = [
 		{ "text": "НОВАЯ ИГРА", "rune": "Н", "action": GameFlow.start_new_game },
+		{ "text": _location_caption(), "rune": "Л", "action": _open_locations },
 		{ "text": "ЗАГРУЗИТЬ", "rune": "З", "action": _open_saves },
 		{ "text": "НАСТРОЙКИ", "rune": "С", "action": _open_settings },
 		{ "text": "ГАЛЕРЕЯ", "rune": "Г", "action": _open_gallery },
-		{ "text": "ВЫХОД", "rune": "В", "action": GameFlow.quit_game },
+		{ "text": "СТАТИСТИКА", "rune": "Т", "action": _open_stats },
+		{ "text": "ТИТРЫ", "rune": "И", "action": _open_credits },
+		{ "text": "ВЫХОД", "rune": "В", "action": _open_quit_confirm },
 	]
 	_buttons = []
 	for i in items.size():
@@ -142,6 +209,90 @@ func _build_buttons() -> void:
 		_buttons[0].grab_focus()
 
 
+## Подпись кнопки локации: «ЛОКАЦИЯ · ЕДИНЫЙ МИР».
+func _location_caption() -> String:
+	return "ЛОКАЦИЯ · %s" % str(GameFlow.current_location().get("title", ""))
+
+
+## Обновить подпись кнопки локации и пергамент после выбора в окне.
+func _refresh_location_ui() -> void:
+	if _buttons.size() > 1:
+		_buttons[1].caption = _location_caption()
+		_buttons[1].refresh_caption()
+	if _parchment != null:
+		_parchment.location = str(GameFlow.current_location().get("subtitle", ""))
+		_parchment.queue_redraw()
+
+
+# ------------------------------------------------------------------ окна
+
+## Открыть окно поверх меню. Второе окно не открывается: сначала закрывается
+## текущее, чтобы не накладывались затемнения и перехват Esc.
+## Состояние окна регистрируется в MenuStateMachine, поэтому «назад» и Esc
+## идут через общий стек экранов, а не только через само окно.
+func _open_overlay(overlay: MenuOverlay, state: MenuStateMachine.MenuState) -> void:
+	if _overlay != null and is_instance_valid(_overlay):
+		_overlay.queue_free()
+	_overlay = overlay
+	overlay.closed.connect(_on_overlay_closed)
+	_overlay_layer.add_child(overlay)
+	MenuStateMachine.push_state(state)
+
+
+func _on_overlay_closed() -> void:
+	_overlay = null
+	# Стек возвращается к MAIN: окно закрыто, следующий «назад» ничего не делает.
+	MenuStateMachine.reset_to(MenuStateMachine.MenuState.MAIN)
+	_refresh_location_ui()
+	if not _buttons.is_empty() and is_instance_valid(_buttons[0]):
+		_buttons[0].grab_focus()
+
+
+func _open_locations() -> void:
+	var overlay := LocationOverlay.new()
+	overlay.name = "LocationOverlay"
+	overlay.location_chosen.connect(func(_index: int) -> void: _refresh_location_ui())
+	_open_overlay(overlay, MenuStateMachine.MenuState.MAIN)
+
+
+func _open_saves() -> void:
+	var overlay := SavesOverlay.new()
+	overlay.name = "SavesOverlay"
+	_open_overlay(overlay, MenuStateMachine.MenuState.SAVES)
+
+
+func _open_settings() -> void:
+	var overlay := SettingsOverlay.new()
+	overlay.name = "SettingsOverlay"
+	_open_overlay(overlay, MenuStateMachine.MenuState.SETTINGS)
+
+
+func _open_gallery() -> void:
+	var overlay := GalleryOverlay.new()
+	overlay.name = "GalleryOverlay"
+	_open_overlay(overlay, MenuStateMachine.MenuState.MAIN)
+
+
+func _open_stats() -> void:
+	var overlay := StatsOverlay.new()
+	overlay.name = "StatsOverlay"
+	_open_overlay(overlay, MenuStateMachine.MenuState.MAIN)
+
+
+func _open_credits() -> void:
+	var overlay := CreditsOverlay.new()
+	overlay.name = "CreditsOverlay"
+	_open_overlay(overlay, MenuStateMachine.MenuState.CREDITS)
+
+
+func _open_quit_confirm() -> void:
+	var overlay := ConfirmOverlay.new()
+	overlay.name = "QuitOverlay"
+	overlay.setup("Выйти из игры? Несохранённый прогресс будет потерян.", "ВЫЙТИ")
+	overlay.confirmed.connect(GameFlow.quit_game)
+	_open_overlay(overlay, MenuStateMachine.MenuState.MAIN)
+
+
 # ------------------------------------------------------------------ раскладка
 
 func _layout() -> void:
@@ -152,7 +303,9 @@ func _layout() -> void:
 	var button_h: float = 52.0
 	var gap: float = 10.0
 	var left: float = maxf(view.x * 0.05, 40.0)
-	var top: float = view.y * 0.24
+	# Верх колонки: при 8 кнопках она не должна упираться в пергамент.
+	var top: float = minf(view.y * 0.24, view.y - 300.0 - float(_buttons.size()) * (button_h + gap))
+	top = maxf(top, 24.0)
 	for i in _buttons.size():
 		var plate: Control = _buttons[i]
 		plate.position = Vector2(left, top + float(i) * (button_h + gap))
@@ -180,18 +333,6 @@ func _layout() -> void:
 
 # ------------------------------------------------------------------ действия
 
-func _open_saves() -> void:
-	get_tree().change_scene_to_file("res://scenes/ui/save_load_menu.tscn")
-
-
-func _open_settings() -> void:
-	get_tree().change_scene_to_file("res://scenes/ui/settings_menu.tscn")
-
-
-func _open_gallery() -> void:
-	_show_toast("Галерея появится после релиза")
-
-
 func _show_toast(text: String) -> void:
 	_toast.text = text
 	_toast.modulate.a = 1.0
@@ -203,11 +344,36 @@ func _show_toast(text: String) -> void:
 
 
 func _update_parchment() -> void:
+	# Пергамент создаётся в _build_ui; до этого обновлять нечего.
+	if _parchment == null or not is_instance_valid(_parchment):
+		return
 	var slot: int = SaveManager.most_recent_slot()
 	if slot >= 0:
 		_parchment.status = "СОХРАНЕНИЕ · СЛОТ %d" % (slot + 1)
 	else:
 		_parchment.status = "СОХРАНЕНИЙ НЕТ"
+	_parchment.location = str(GameFlow.current_location().get("subtitle", ""))
+	# Прогресс последней игры: цели из TargetManager, задания из QuestManager.
+	# Если целей ещё нет (меню открыто до старта мира), строка пустая.
+	var total: int = TargetManager.total_targets
+	_parchment.progress = "" if total <= 0 else "ЦЕЛИ: %d / %d" % [
+		TargetManager.cleared_targets, total]
+	_parchment.quest = _active_quest_line()
+	_parchment.queue_redraw()
+
+
+## Первое активное задание одной строкой: «Пережить метель · 1/2».
+func _active_quest_line() -> String:
+	var quests: Array[Dictionary] = QuestManager.get_quests()
+	if quests.is_empty():
+		return ""
+	var quest: Dictionary = quests[0]
+	var stages: Array = quest.get("stages", [])
+	var done: int = 0
+	for stage: Dictionary in stages:
+		if bool(stage.get("done", false)):
+			done += 1
+	return "%s · %d/%d" % [str(quest.get("title", "")), done, stages.size()]
 
 
 func _make_font() -> Font:
@@ -222,6 +388,10 @@ var _parchment: ParchmentPanel
 var _medallion: Medallion
 var _lantern: Lantern
 var _version: Label
+## Открытое окно поверх меню (локации, галерея, титры, статистика, выход).
+var _overlay: MenuOverlay = null
+## Слой, в который добавляются окна: всегда выше кнопок и пергамента.
+var _overlay_layer: Control
 
 
 # ------------------------------------------------------------------ виджеты
@@ -345,6 +515,13 @@ class MenuPlate extends Button:
 	func _refresh() -> void:
 		queue_redraw()
 
+	## Сменить подпись на лету (кнопка локации переключает текст без пересборки).
+	func refresh_caption() -> void:
+		for child in get_children():
+			if child is Label:
+				(child as Label).text = caption
+		queue_redraw()
+
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y
@@ -393,6 +570,12 @@ class MenuPlate extends Button:
 class ParchmentPanel extends Control:
 	var font: Font
 	var status: String = "СОХРАНЕНИЙ НЕТ"
+	## Выбранная локация — строка под статусом сохранения.
+	var location: String = ""
+	## Прогресс зачистки из TargetManager: «ЦЕЛИ: 3 / 12».
+	var progress: String = ""
+	## Активное задание из QuestManager: «Пережить метель · 1/2».
+	var quest: String = ""
 
 	func _draw() -> void:
 		var w: float = size.x
@@ -430,7 +613,16 @@ class ParchmentPanel extends Control:
 				-1, 18, Color(0.28, 0.22, 0.14, 0.9))
 			draw_string(font, Vector2(20.0, h * 0.52), status, HORIZONTAL_ALIGNMENT_LEFT,
 				-1, 13, Color(0.34, 0.27, 0.16, 0.9))
-			draw_string(font, Vector2(20.0, h * 0.72), "Дрожь · ведьмак из 90-х",
+			if location != "":
+				draw_string(font, Vector2(20.0, h * 0.62), location, HORIZONTAL_ALIGNMENT_LEFT,
+					-1, 12, Color(0.3, 0.24, 0.14, 0.85))
+			if progress != "":
+				draw_string(font, Vector2(20.0, h * 0.71), progress, HORIZONTAL_ALIGNMENT_LEFT,
+					-1, 12, Color(0.28, 0.22, 0.13, 0.9))
+			if quest != "":
+				draw_string(font, Vector2(20.0, h * 0.79), quest, HORIZONTAL_ALIGNMENT_LEFT,
+					-1, 12, Color(0.34, 0.27, 0.16, 0.85))
+			draw_string(font, Vector2(20.0, h * 0.88), "Дрожь · зимнее выживание",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.4, 0.32, 0.2, 0.8))
 
 

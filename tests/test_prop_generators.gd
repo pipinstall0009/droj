@@ -14,12 +14,12 @@ extends Node
 ## ============================================================================
 
 const Palette := preload("res://scripts/world/props/palette.gd")
-const TreeGenerator := preload("res://scripts/world/props/tree_generator.gd")
-const HouseGenerator := preload("res://scripts/world/props/house_generator.gd")
-const RockGenerator := preload("res://scripts/world/props/rock_generator.gd")
-const CrateGenerator := preload("res://scripts/world/props/crate_generator.gd")
+const TreeGenerator := preload("res://scripts/world/props/structure_tree_generator.gd")
+const HouseGenerator := preload("res://scripts/world/props/structure_house_generator.gd")
+const RockGenerator := preload("res://scripts/world/props/structure_rock_generator.gd")
+const CrateGenerator := preload("res://scripts/world/props/structure_crate_generator.gd")
 const CampfireGenerator := preload("res://scripts/world/props/campfire_generator.gd")
-const LanternGenerator := preload("res://scripts/world/props/lantern_generator.gd")
+const LanternGenerator := preload("res://scripts/world/props/structure_lantern_generator.gd")
 
 const COLOR_TOLERANCE := 0.08
 const PALETTE_COLORS: Array[Color] = [

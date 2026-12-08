@@ -8,29 +8,29 @@
 Проект уже частично оптимизирован (MultiMesh, GPU-частицы, кэш материалов), но остались точечные дефекты senior-уровня: в `world.gd` создаётся второй `PlayerAnimationController` вызовом `PlayerAnimationController.new(player)` (у Node-классов `new()` без аргументов) с перезаписью корректного `_anim`; в `audio_3d_manager.gd` подключается несуществующий сигнал `timeout`; миникарта не вызывает `queue_redraw()` и фактически не обновляет позиции; каждый предмет лута имеет собственный `OmniLight3D`; `input_buffer.gd` аллоцирует `duplicate()` массива каждый физический кадр; `bug_tracker.gd` пишет лог и гоняет полный аудит в рантайме. Часть багов уже зафиксирована в [bugs/SUMMARY.md](bugs/SUMMARY.md), но не применена в коде.
 
 ### Связанные файлы
-- [scripts/world.gd](scripts/world.gd) — убрать дублирующий анимационный контроллер в `_setup_3d_systems()`, кэшировать ресурсы GPU-взрыва, ограничить `play_step` условием `is_on_floor()`.
-- [scripts/audio_3d_manager.gd](scripts/audio_3d_manager.gd) — заменить `timeout` на `finished`, ввести пул `AudioStreamPlayer3D`.
-- [scripts/minimap_radar.gd](scripts/minimap_radar.gd) — добавить `queue_redraw()`, заменить доступ к приватному `_mesh_root` на `get_facing_direction()`.
-- [scripts/loot_system.gd](scripts/loot_system.gd) — убрать ручной `free()` в `LootItem._exit_tree()` и `OmniLight3D` у предметов.
-- [scripts/post_processing_fx.gd](scripts/post_processing_fx.gd) — кэшировать значения шейдер-параметров вместо `get_shader_parameter()` каждый кадр.
+- [scripts/game_world_orchestrator.gd](scripts/game_world_orchestrator.gd) — убрать дублирующий анимационный контроллер в `_setup_3d_systems()`, кэшировать ресурсы GPU-взрыва, ограничить `play_step` условием `is_on_floor()`.
+- [scripts/spatial_audio_manager.gd](scripts/spatial_audio_manager.gd) — заменить `timeout` на `finished`, ввести пул `AudioStreamPlayer3D`.
+- [scripts/minimap_radar_control.gd](scripts/minimap_radar_control.gd) — добавить `queue_redraw()`, заменить доступ к приватному `_mesh_root` на `get_facing_direction()`.
+- [scripts/loot_pickup_manager.gd](scripts/loot_pickup_manager.gd) — убрать ручной `free()` в `LootItem._exit_tree()` и `OmniLight3D` у предметов.
+- [scripts/post_fx_manager.gd](scripts/post_fx_manager.gd) — кэшировать значения шейдер-параметров вместо `get_shader_parameter()` каждый кадр.
 - [scripts/input_buffer.gd](scripts/input_buffer.gd) — убрать `duplicate()` в `purge_stale_commands()`.
-- [scripts/bug_tracker.gd](scripts/bug_tracker.gd) — отключить аудит вне debug, батчить запись лога, поправить единицы VRAM/RAM.
-- [scripts/advanced_player_controller.gd](scripts/advanced_player_controller.gd) — удалить неиспользуемые локальные сигналы HP/смерти.
+- [scripts/debug_tracker.gd](scripts/debug_tracker.gd) — отключить аудит вне debug, батчить запись лога, поправить единицы VRAM/RAM.
+- [scripts/twin_stick_player_controller.gd](scripts/twin_stick_player_controller.gd) — удалить неиспользуемые локальные сигналы HP/смерти.
 - [scripts/enemy/enemy.gd](scripts/enemy/enemy.gd) — удалить неиспользуемые локальные сигналы HP/смерти.
-- [scripts/game_state_manager.gd](scripts/game_state_manager.gd) — закешировать имена состояний вместо `GameState.keys()`.
+- [scripts/application_state_manager.gd](scripts/application_state_manager.gd) — закешировать имена состояний вместо `GameState.keys()`.
 
 **Шаги**
-1. Удалить в [scripts/world.gd](scripts/world.gd) строки `PlayerAnimationController.new(player)` / `player.add_child(animation_controller)` / `player.set(&"_anim", animation_controller)` — оставить единственное создание контроллера в `AdvancedPlayerController._ready()`.
-2. В [scripts/audio_3d_manager.gd](scripts/audio_3d_manager.gd) заменить `player.timeout.connect(...)` на `player.finished.connect(...)` и перевести `play_3d_sound()` на пул из ~8 переиспользуемых плееров вместо создания/`queue_free()` на каждый звук.
-3. В [scripts/minimap_radar.gd](scripts/minimap_radar.gd) вызывать `queue_redraw()` после обновления кэша врагов и заменить `-_player_ref._mesh_root.global_transform.basis.z` на `_player_ref.get_facing_direction()`.
-4. В [scripts/loot_system.gd](scripts/loot_system.gd) убрать ручные `_mesh.free()` и `_light.free()` из `LootItem._exit_tree()` — детей освобождает движок.
-5. Удалить метод `_create_light()` и поле `_light` в `LootItem` [scripts/loot_system.gd](scripts/loot_system.gd), оставив emissive-меши без `OmniLight3D` (убирает до 50 динамических источников света).
-6. В [scripts/world.gd](scripts/world.gd) вынести `BoxMesh`, `StandardMaterial3D` и `ParticleProcessMaterial` из `_spawn_voxel_explosion_gpu()` в кэшируемые член-переменные/`preload`, чтобы не создавать ресурсы на каждый взрыв.
-7. В [scripts/post_processing_fx.gd](scripts/post_processing_fx.gd) хранить текущие значения `dof/chroma/grain/vignette` в член-переменных и убрать 4 вызова `get_shader_parameter()` из `_apply_tween_fx()`; удалить неиспользуемый `_tween_fx`.
+1. Удалить в [scripts/game_world_orchestrator.gd](scripts/game_world_orchestrator.gd) строки `PlayerAnimationController.new(player)` / `player.add_child(animation_controller)` / `player.set(&"_anim", animation_controller)` — оставить единственное создание контроллера в `AdvancedPlayerController._ready()`.
+2. В [scripts/spatial_audio_manager.gd](scripts/spatial_audio_manager.gd) заменить `player.timeout.connect(...)` на `player.finished.connect(...)` и перевести `play_3d_sound()` на пул из ~8 переиспользуемых плееров вместо создания/`queue_free()` на каждый звук.
+3. В [scripts/minimap_radar_control.gd](scripts/minimap_radar_control.gd) вызывать `queue_redraw()` после обновления кэша врагов и заменить `-_player_ref._mesh_root.global_transform.basis.z` на `_player_ref.get_facing_direction()`.
+4. В [scripts/loot_pickup_manager.gd](scripts/loot_pickup_manager.gd) убрать ручные `_mesh.free()` и `_light.free()` из `LootItem._exit_tree()` — детей освобождает движок.
+5. Удалить метод `_create_light()` и поле `_light` в `LootItem` [scripts/loot_pickup_manager.gd](scripts/loot_pickup_manager.gd), оставив emissive-меши без `OmniLight3D` (убирает до 50 динамических источников света).
+6. В [scripts/game_world_orchestrator.gd](scripts/game_world_orchestrator.gd) вынести `BoxMesh`, `StandardMaterial3D` и `ParticleProcessMaterial` из `_spawn_voxel_explosion_gpu()` в кэшируемые член-переменные/`preload`, чтобы не создавать ресурсы на каждый взрыв.
+7. В [scripts/post_fx_manager.gd](scripts/post_fx_manager.gd) хранить текущие значения `dof/chroma/grain/vignette` в член-переменных и убрать 4 вызова `get_shader_parameter()` из `_apply_tween_fx()`; удалить неиспользуемый `_tween_fx`.
 8. В [scripts/input_buffer.gd](scripts/input_buffer.gd) заменить `_buffer.duplicate()` в `purge_stale_commands()` на обратный обход по индексу с `remove_at(i)`.
-9. В [scripts/bug_tracker.gd](scripts/bug_tracker.gd) обернуть `_run_full_audit()` в `OS.is_debug_build()`, писать лог через `FileAccess.APPEND` без открытия файла на каждый `step()`, убрать лишние деления VRAM/RAM (`RENDER_VIDEO_MEM_USED` уже в МБ, `MEMORY_STATIC` в КБ).
-10. Удалить неиспользуемые локальные сигналы `hp_changed`/`died` в [scripts/advanced_player_controller.gd](scripts/advanced_player_controller.gd) и `health_changed`/`died` в [scripts/enemy/enemy.gd](scripts/enemy/enemy.gd) — все слушатели подключены через `EventBus`.
-11. В [scripts/world.gd](scripts/world.gd) вызывать `audio_manager.play_step()` только при `player.is_on_floor()`, а в [scripts/game_state_manager.gd](scripts/game_state_manager.gd) закешировать имена состояний константным массивом вместо `GameState.keys()`.
+9. В [scripts/debug_tracker.gd](scripts/debug_tracker.gd) обернуть `_run_full_audit()` в `OS.is_debug_build()`, писать лог через `FileAccess.APPEND` без открытия файла на каждый `step()`, убрать лишние деления VRAM/RAM (`RENDER_VIDEO_MEM_USED` уже в МБ, `MEMORY_STATIC` в КБ).
+10. Удалить неиспользуемые локальные сигналы `hp_changed`/`died` в [scripts/twin_stick_player_controller.gd](scripts/twin_stick_player_controller.gd) и `health_changed`/`died` в [scripts/enemy/enemy.gd](scripts/enemy/enemy.gd) — все слушатели подключены через `EventBus`.
+11. В [scripts/game_world_orchestrator.gd](scripts/game_world_orchestrator.gd) вызывать `audio_manager.play_step()` только при `player.is_on_floor()`, а в [scripts/application_state_manager.gd](scripts/application_state_manager.gd) закешировать имена состояний константным массивом вместо `GameState.keys()`.
 
 **Проверка**
 1. `godot --headless --path . --quit` — убедиться, что нет ошибок парсинга (`Too many arguments`, `Nonexistent signal`, `Identifier not found`).

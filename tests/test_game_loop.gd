@@ -28,6 +28,9 @@ func _ready() -> void:
 	var failures: int = 0
 	failures += await _test_death_screen()
 	failures += _test_save_migration()
+	failures += _test_save_roundtrip()
+	failures += _test_save_v4_migration()
+	failures += _test_atomic_write()
 	failures += await _test_pending_load_winter()
 	failures += await _test_quality_low_winter()
 	failures += await _test_transitions_no_leaks()
@@ -112,6 +115,83 @@ func _test_save_migration() -> int:
 		return 0
 	_fail("миграция v1 → v2 не сработала: %s" % str(loaded))
 	return 1
+
+
+## Полный круг: сохранили → прочитали → все поля на месте.
+func _test_save_roundtrip() -> int:
+	var data := {
+		"world_seed": 12345,
+		"scene_path": "res://scenes/winter_biome.tscn",
+		"playtime": 123.5,
+		"player_hp": 77.0,
+		"player_pos": Vector3(4.0, 5.0, 6.0),
+		"coins": 42,
+		"cleared_targets": 7,
+		"total_targets": 12,
+		"world_state": {"note": "test"},
+	}
+	if not SaveManager.save_slot(TEST_SLOT, data):
+		_fail("roundtrip: save_slot вернул false")
+		return 1
+	var loaded := SaveManager.load_slot(TEST_SLOT)
+	var pos: Vector3 = loaded.get("player_pos", Vector3.ZERO)
+	var ok: bool = int(loaded.get("world_seed", 0)) == 12345 \
+		and is_equal_approx(float(loaded.get("playtime", 0.0)), 123.5) \
+		and is_equal_approx(float(loaded.get("player_hp", 0.0)), 77.0) \
+		and pos.is_equal_approx(Vector3(4.0, 5.0, 6.0)) \
+		and int(loaded.get("coins", 0)) == 42 \
+		and int(loaded.get("cleared_targets", 0)) == 7 \
+		and int(loaded.get("total_targets", 0)) == 12 \
+		and int(loaded.get("version", 0)) == SaveManager.SAVE_VERSION
+	SaveManager.delete_slot(TEST_SLOT)
+	if ok:
+		return 0
+	_fail("roundtrip: поля не совпали: %s" % str(loaded))
+	return 1
+
+
+## Сейв версии 4 (другая ветка) обязан читаться, а не считаться повреждённым.
+func _test_save_v4_migration() -> int:
+	var v4 := {
+		"version": 4,
+		"world_seed": 1793677679,
+		"scene_path": "res://scenes/world.tscn",
+		"playtime": 360.0,
+		"player_hp": 150.0,
+		"player_pos": [5.3, 0.0, -0.02],
+		"coins": 0,
+		"level_id": "village",
+		"inventory": {"slots": []},
+		"quest_states": {},
+		"winter_stats": {},
+		"timestamp_unix": 1796575298.0,
+	}
+	var file := FileAccess.open(SaveManager.slot_path(TEST_SLOT), FileAccess.WRITE)
+	file.store_string(JSON.stringify(v4))
+	file.close()
+	var loaded := SaveManager.load_slot(TEST_SLOT)
+	var ws: Dictionary = loaded.get("world_state", {}) if loaded.get("world_state", null) is Dictionary else {}
+	var ok: bool = not loaded.is_empty() \
+		and int(loaded.get("world_seed", 0)) == 1793677679 \
+		and str(ws.get("level_id", "")) == "village" \
+		and ws.has("inventory")
+	SaveManager.delete_slot(TEST_SLOT)
+	if ok:
+		return 0
+	_fail("миграция v4 не сработала: %s" % str(loaded))
+	return 1
+
+
+## Атомарная запись: после сохранения не остаётся временного файла.
+func _test_atomic_write() -> int:
+	SaveManager.save_slot(TEST_SLOT, {"world_seed": 1})
+	var tmp_path: String = SaveManager.slot_path(TEST_SLOT) + SaveManager.TMP_SUFFIX
+	var leftover: bool = FileAccess.file_exists(tmp_path)
+	SaveManager.delete_slot(TEST_SLOT)
+	if leftover:
+		_fail("атомарная запись оставила временный файл")
+		return 1
+	return 0
 
 
 ## Загрузка зимнего мира: сид, позиция и HP из сейва + прогретые чанки.

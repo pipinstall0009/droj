@@ -11,10 +11,10 @@ extends Node
 ## Запуск: godot --headless --path . res://scenes/tests/test_unified_world.tscn
 ## ============================================================================
 
-const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
-const BiomeMap := preload("res://scripts/world/biome_map.gd")
-const WorldBuilder := preload("res://scripts/world/world_builder.gd")
-const ZoneSpawner := preload("res://scripts/world/zone_spawner.gd")
+const WinterTerrain := preload("res://scripts/world/terrain_winter_layout.gd")
+const BiomeMap := preload("res://scripts/world/biome_definition_map.gd")
+const WorldBuilder := preload("res://scripts/world/world_construction_builder.gd")
+const ZoneSpawner := preload("res://scripts/world/actor_scene_spawner.gd")
 
 const SEED: int = 777
 const FLAT_TOLERANCE: float = 0.5
@@ -150,7 +150,7 @@ func _test_density() -> void:
 
 func _test_play_area() -> void:
 	# PLAY_HALF в зимнем мире — 90 (180×180 по плану, было 95×95 у деревни).
-	var winter_script: GDScript = load("res://scripts/world/winter_biome.gd")
+	var winter_script: GDScript = load("res://scripts/world/biome_winter_setup.gd")
 	var constant: Variant = winter_script.get_script_constant_map().get("PLAY_HALF")
 	if constant == null or not is_equal_approx(float(constant), 90.0):
 		_fail("PLAY_HALF не 90: %s" % str(constant))

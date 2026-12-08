@@ -32,7 +32,7 @@ _state_machine.transition_to(EnemyStateMachine.State.PATROL)
 func take_damage(amount: float, from_pos: Vector3, combo_multiplier: float = 1.0) -> void:
 ```
 
-Урон в текущем тесте проверяется арифметически, а не вызовом боевого кода. Кроме того, тест находится в `res://tests/`, тогда как MCP runner принимает тесты из `res://test/` или временного каталога. Шесть сообщений об ошибках на строке 0 в `tools/screenshot.gd` и `scripts/minimap_radar.gd` здесь не подтверждены; сначала нужно получить актуальный вывод парсера. В `project.godot` Space назначен и на атаку, и на рывок.
+Урон в текущем тесте проверяется арифметически, а не вызовом боевого кода. Кроме того, тест находится в `res://tests/`, тогда как MCP runner принимает тесты из `res://test/` или временного каталога. Шесть сообщений об ошибках на строке 0 в `tools/capture_screen_shot.gd` и `scripts/minimap_radar_control.gd` здесь не подтверждены; сначала нужно получить актуальный вывод парсера. В `project.godot` Space назначен и на атаку, и на рывок.
 
 ```text
 81:101:project.godot
@@ -46,10 +46,10 @@ dash = ... physical_keycode=32 ...
 - [scripts/enemy/enemy.gd](scripts/enemy/enemy.gd)
 - [scripts/enemy/states/enemy_state_patrol.gd](scripts/enemy/states/enemy_state_patrol.gd)
 - [scripts/player/player_combat_controller.gd](scripts/player/player_combat_controller.gd)
-- [scripts/advanced_player_controller.gd](scripts/advanced_player_controller.gd)
+- [scripts/twin_stick_player_controller.gd](scripts/twin_stick_player_controller.gd)
 - [tests/test_damage.gd](tests/test_damage.gd) и [scenes/tests/test_damage.tscn](scenes/tests/test_damage.tscn)
 - [project.godot](project.godot)
-- [tools/screenshot.gd](tools/screenshot.gd) и [scripts/minimap_radar.gd](scripts/minimap_radar.gd)
+- [tools/capture_screen_shot.gd](tools/capture_screen_shot.gd) и [scripts/minimap_radar_control.gd](scripts/minimap_radar_control.gd)
 
 ### Шаги
 
@@ -67,7 +67,7 @@ dash = ... physical_keycode=32 ...
 - Вход NPC в `PATROL` выполняется при старте, а его позиция меняется в запущенной сцене.
 - Вызов `take_damage()` совпадает с фактической сигнатурой; попадание уменьшает здоровье и корректно обновляет состояние врага.
 - Тест обнаруживается и запускается MCP runner-ом, проверяя производственный код.
-- Валидатор сообщает актуальное состояние `tools/screenshot.gd` и `scripts/minimap_radar.gd`; после правок в проекте не остаётся ошибок парсинга.
+- Валидатор сообщает актуальное состояние `tools/capture_screen_shot.gd` и `scripts/minimap_radar_control.gd`; после правок в проекте не остаётся ошибок парсинга.
 - Space больше не запускает одновременно рывок и атаку; мышиные привязки работают.
 
 **Решения**

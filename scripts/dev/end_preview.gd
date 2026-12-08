@@ -7,7 +7,7 @@ extends Node
 ##   ... -- --scene=res://scenes/dev/end_preview.tscn --end=death
 ## ============================================================================
 
-const UIDirectorScript := preload("res://scripts/ui_director.gd")
+const UIDirectorScript := preload("res://scripts/ui_director_controller.gd")
 
 const BACKDROP := Color(0.05, 0.08, 0.12)
 

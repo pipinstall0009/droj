@@ -10,7 +10,7 @@ extends Node
 ## Запуск: godot --headless --path . res://scenes/tests/test_world_materials.tscn
 ## ============================================================================
 
-const WorldMaterials := preload("res://scripts/world/props/world_materials.gd")
+const WorldMaterials := preload("res://scripts/world/props/terrain_materials_overview.gd")
 
 var _failures: int = 0
 

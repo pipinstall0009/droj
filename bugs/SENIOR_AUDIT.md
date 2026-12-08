@@ -8,7 +8,7 @@
 
 ## 🔥 КРИТИЧЕСКАЯ АРХИТЕКТУРНАЯ ПРОБЛЕМА: Счётчик атак переполнится
 
-**Файл:** `scripts/advanced_player_controller.gd:66`
+**Файл:** `scripts/twin_stick_player_controller.gd:66`
 ```gdscript
 static var _attack_id_counter: int = 0
 ```
@@ -36,7 +36,7 @@ var this_attack_id: int = Time.get_ticks_msec() % 1000000
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: EventBus зависит от BugTracker
 
-**Файл:** `scripts/event_bus.gd:63`
+**Файл:** `scripts/global_event_bus.gd:63`
 ```gdscript
 func _report_ready() -> void:
     if BugTracker != null:
@@ -63,7 +63,7 @@ func _report_ready() -> void:
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: PostProcessingFX использует нерабочий шейдер
 
-**Файл:** `scripts/post_processing_fx.gd:108-173`
+**Файл:** `scripts/post_fx_manager.gd:108-173`
 
 ### Проблема
 ```gdscript
@@ -92,7 +92,7 @@ void fragment() {
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: Audio3DManager использует несуществующий сигнал
 
-**Файл:** `scripts/audio_3d_manager.gd:94`
+**Файл:** `scripts/spatial_audio_manager.gd:94`
 ```gdscript
 player.timeout.connect(func() -> void:
     if is_instance_valid(player):
@@ -124,7 +124,7 @@ player.finished.connect(func() -> void:
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: VRAM-мониторинг полностью сломан
 
-**Файл:** `scripts/bug_tracker.gd:328`
+**Файл:** `scripts/debug_tracker.gd:328`
 ```gdscript
 var vram_mb := float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024.0 / 1024.0
 ```
@@ -146,7 +146,7 @@ var vram_mb := float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 
 ## ⚠️ СЕРЬЁЗНАЯ ПРОБЛЕМА: MinimapRadar создаёт текстуру каждый кадр
 
-**Файл:** `scripts/minimap_radar.gd:112`
+**Файл:** `scripts/minimap_radar_control.gd:112`
 ```gdscript
 _radar_texture = ImageTexture.create_from_image(img)
 ```
@@ -191,7 +191,7 @@ add_child(nav)
 
 ## ⚠️ СЕРЬЁЗНАЯ ПРОБЛЕМА: BugTracker — 784 строки в production
 
-**Файл:** `scripts/bug_tracker.gd`
+**Файл:** `scripts/debug_tracker.gd`
 
 ### Проблема
 784 строки диагностического кода в production-сборке.
@@ -213,7 +213,7 @@ if OS.is_debug_build():
 
 ## ⚠️ СЕРЬЁЗНАЯ ПРОБЛЕМА: world.gd — 865 строк, Godot-ди
 
-**Файл:** `scripts/world.gd`
+**Файл:** `scripts/game_world_orchestrator.gd`
 
 ### Проблема
 Один файл делает ВСЁ:
@@ -257,7 +257,7 @@ if OS.is_debug_build():
 
 ## ⚠️ СЕРЬЁЗНАЯ ПРОБЛЕМА: EventBus — сигналы с типизацией, но без проверки
 
-**Файл:** `scripts/event_bus.gd:27`
+**Файл:** `scripts/global_event_bus.gd:27`
 ```gdscript
 signal player_strike_landed(enemy: Node3D, damage_delivered: float)
 ```

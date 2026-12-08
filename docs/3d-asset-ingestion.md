@@ -4,7 +4,7 @@
 
 Уровень сегодня полностью процедурный: единственная `.glb` в репозитории — модель игрока
 (`assets/models/player/player.glb`), а `assets/3d/*` — пустой каркас из `.gitkeep` и ссылок
-на скачивание. Код уже готов принять модели: словарь `PROP_MODELS` в `scripts/world/world_builder.gd`.
+на скачивание. Код уже готов принять модели: словарь `PROP_MODELS` в `scripts/world/world_construction_builder.gd`.
 
 ## Как включить модель (без правок кода)
 

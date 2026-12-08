@@ -1,12 +1,13 @@
 @echo off
 REM ===========================================================================
-REM  Запуск "Ведьмак из 90-х"
+REM  Запуск "Дрожь"
 REM
 REM  Использование:
-REM    run_game.bat              — запустить игру
+REM    run_game.bat              — запустить игру (единый зимний мир)
 REM    run_game.bat --editor     — открыть проект в редакторе Godot
 REM    run_game.bat --headless   — прогнать без окна (проверка ошибок)
 REM    run_game.bat --winter     — зимняя процедурная локация 500x500
+REM    run_game.bat --legacy     — старая сцена деревни (8 роботов)
 REM    run_game.bat --stop       — закрыть запущенный Godot
 REM ===========================================================================
 setlocal
@@ -32,6 +33,7 @@ if /i "%~1"=="--stop" goto :do_stop
 if /i "%~1"=="--editor" goto :do_editor
 if /i "%~1"=="--headless" goto :do_headless
 if /i "%~1"=="--winter" goto :do_winter
+if /i "%~1"=="--legacy" goto :do_legacy
 goto :do_play
 
 
@@ -112,15 +114,23 @@ echo.
 exit /b 0
 
 
+:do_legacy
+REM --- Старая сцена деревни: 8 роботов, статическая раскладка.
+echo Запускаю старую сцену деревни...
+echo.
+"%GODOT%" --path "%PROJECT_DIR%" res://scenes/world.tscn
+exit /b 0
+
+
 :do_play
-REM --- Обычный запуск игры.
-echo Запускаю игру...
+REM --- Обычный запуск игры: единый зимний мир.
+echo Запускаю игру (единый зимний мир)...
 echo (закрыть — нажми Ctrl+C или закрой окно)
 echo.
 echo "%GODOT%" | find /i "_console" >nul
 if not errorlevel 1 (
-    "%GODOT%" --path "%PROJECT_DIR%"
+    "%GODOT%" --path "%PROJECT_DIR%" res://scenes/winter_biome.tscn
 ) else (
-    start "" "%GODOT%" --path "%PROJECT_DIR%"
+    start "" "%GODOT%" --path "%PROJECT_DIR%" res://scenes/winter_biome.tscn
 )
 exit /b 0

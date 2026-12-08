@@ -14,9 +14,9 @@ extends Node
 ## (exit code 0 = pass, 1 = fail).
 ## ============================================================================
 
-const BiomeMap := preload("res://scripts/world/biome_map.gd")
-const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
-const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
+const BiomeMap := preload("res://scripts/world/biome_definition_map.gd")
+const WinterTerrain := preload("res://scripts/world/terrain_winter_layout.gd")
+const ChunkStreamer := preload("res://scripts/world/level_chunk_streamer.gd")
 
 const SEED: int = 777
 const OTHER_SEED: int = 778

@@ -13,7 +13,7 @@ extends CanvasLayer
 ## либо скрыты, либо перекрыты.
 ## ============================================================================
 
-const PlayerController := preload("res://scripts/advanced_player_controller.gd")
+const PlayerController := preload("res://scripts/twin_stick_player_controller.gd")
 const PlayerQuery := preload("res://scripts/common/player_query.gd")
 
 const MINIMAP_SIZE: float = 180.0
@@ -54,7 +54,7 @@ void fragment() {
 
 var _root: Control
 var _minimap: MinimapView
-var _quest_panel: QuestPanel
+var _quest_panel: LegacyQuestPanel
 var _objective_label: Label
 var _progress_label: Label
 var _vitals: VitalsPanel
@@ -107,7 +107,7 @@ func _build_minimap() -> void:
 
 
 func _build_quest() -> void:
-	_quest_panel = QuestPanel.new()
+	_quest_panel = LegacyQuestPanel.new()
 	_quest_panel.name = "QuestPanel"
 	_quest_panel.size = QUEST_SIZE
 	_quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -192,6 +192,8 @@ func _layout() -> void:
 # ------------------------------------------------------------------ данные
 
 func _bind_events() -> void:
+	if not is_instance_valid(EventBus):
+		return
 	EventBus.player_hp_changed.connect(_on_hp_changed)
 	EventBus.target_progress_changed.connect(_on_target_progress)
 
@@ -357,7 +359,7 @@ class MinimapView extends Control:
 
 
 ## Панель квеста: тёмная плашка с золотой обводкой и срезанным углом.
-class QuestPanel extends Control:
+class LegacyQuestPanel extends Control:
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y

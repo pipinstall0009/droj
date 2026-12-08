@@ -11,7 +11,7 @@
 
 ## 1. Как контроллер ищет риг
 
-Что важно знать, прежде чем готовить экспорт (факты из `scripts/player_animation_controller.gd`):
+Что важно знать, прежде чем готовить экспорт (факты из `scripts/character_animation_controller.gd`):
 
 - `Skeleton3D` и `AnimationPlayer` ищутся **рекурсивно** по всему поддереву `_mesh_root`.
   Имена узлов не важны, важны **классы**. Достаточно одного экземпляра каждого.
@@ -128,7 +128,7 @@ Root                 # на уровне ступней, без движения
 5. Проверить после импорта: `Skeleton3D` = 1 шт., `AnimationPlayer` = 1 шт.,
    количество костей совпадает с ожидаемым, клипы видны в списке.
 6. Куда положить: заменить `assets/models/player/player.glb` (путь зашит в константу
-   `PLAYER_MODEL_PATH` в `scripts/advanced_player_controller.gd`) либо положить в
+   `PLAYER_MODEL_PATH` в `scripts/twin_stick_player_controller.gd`) либо положить в
    `assets/3d/characters/player/` и поправить константу — одна строка.
 
 ## 7. Как проверить результат

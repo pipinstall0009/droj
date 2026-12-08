@@ -80,7 +80,7 @@ C:\Program Files\
 и не используйте путь с кириллицей, например:
 
 ```text
-D:\Игры\Ведьмак 90\
+D:\Игры\Дрожь\
 ```
 
 Безопасный путь:
@@ -196,7 +196,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 ```ini
 [autoload]
 
-TargetManager="*res://scripts/target_manager.gd"
+TargetManager="*res://scripts/enemy_target_manager.gd"
 ```
 
 Проверьте, что в `target_manager.gd` нет:
@@ -260,8 +260,8 @@ if Input.is_action_just_pressed("dash"):
 ```ini
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://scripts/world.gd" id="1_world"]
-[ext_resource type="Script" path="res://scripts/ui_director.gd" id="2_ui"]
+[ext_resource type="Script" path="res://scripts/game_world_orchestrator.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/ui_director_controller.gd" id="2_ui"]
 
 [node name="World3D" type="Node3D"]
 script = ExtResource("1_world")
@@ -435,7 +435,7 @@ class_name TargetManager
 при наличии:
 
 ```ini
-TargetManager="*res://scripts/target_manager.gd"
+TargetManager="*res://scripts/enemy_target_manager.gd"
 ```
 
 ***

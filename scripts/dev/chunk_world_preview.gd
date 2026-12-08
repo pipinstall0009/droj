@@ -5,11 +5,11 @@ extends Node3D
 ## Запуск: godot --path . res://scenes/dev/chunk_world_preview.tscn
 ## ============================================================================
 
-const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
-const WinterEnvironment := preload("res://scripts/world/winter_environment.gd")
-const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
-const Snowfall := preload("res://scripts/world/snowfall.gd")
-const FireFlicker := preload("res://scripts/world/fire_flicker.gd")
+const WinterTerrain := preload("res://scripts/world/terrain_winter_layout.gd")
+const WinterEnvironment := preload("res://scripts/world/environment_winter_setup.gd")
+const ChunkStreamer := preload("res://scripts/world/level_chunk_streamer.gd")
+const Snowfall := preload("res://scripts/world/environment_snowfall.gd")
+const FireFlicker := preload("res://scripts/world/environment_fire_flicker.gd")
 
 const WORLD_SEED: int = 777001
 const VIEW_DISTANCE: float = 168.0

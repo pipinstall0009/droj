@@ -6,7 +6,7 @@ extends Node
 ##     --scene=res://scenes/dev/pause_preview.tscn --settle=1.2 --out=res://docs/screenshots/pause.png
 ## ============================================================================
 
-const UIDirectorScript := preload("res://scripts/ui_director.gd")
+const UIDirectorScript := preload("res://scripts/ui_director_controller.gd")
 
 ## Подложка вместо 3D-сцены: пауза всё равно перекрывает кадр затемнением.
 const BACKDROP := Color(0.05, 0.08, 0.12)

@@ -12,7 +12,7 @@ extends Node
 
 const SCAN_DIRS: Array[String] = ["res://scripts", "res://tests"]
 const SKIP_PATHS: Array[String] = [
-	"scripts/mcp_interaction_server.gd",
+	"scripts/mcp_node_server.gd",
 	# сам страж содержит «????» в документации и в проверке — себя не сканирует
 	"tests/test_style_guard.gd",
 ]

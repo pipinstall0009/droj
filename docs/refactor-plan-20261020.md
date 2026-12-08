@@ -91,9 +91,9 @@
 
 | Файл | Строк | Что смешано | Первый шаг |
 |---|---|---|---|
-| `scripts/world/world_builder.gd` | 1322 | layout, пропсы, материалы, свет, шейдеры | вынести фабрику материалов (`:301–354`) |
-| `scripts/ui_director.gd` | 1015 | легаси-HUD, пауза, экраны смерти/победы, тосты | паузу и экран победы — в отдельные сцены |
-| `scripts/bug_tracker.gd` | 823 | лог, дампы, снимки состояния | `dump_*` в отдельный файл, autoload — фасад |
+| `scripts/world/world_construction_builder.gd` | 1322 | layout, пропсы, материалы, свет, шейдеры | вынести фабрику материалов (`:301–354`) |
+| `scripts/ui_director_controller.gd` | 1015 | легаси-HUD, пауза, экраны смерти/победы, тосты | паузу и экран победы — в отдельные сцены |
+| `scripts/debug_tracker.gd` | 823 | лог, дампы, снимки состояния | `dump_*` в отдельный файл, autoload — фасад |
 
 Порядок в `world_builder` важен: `layout` (`:97–297`) трогать последним — его держит `test_layout`.
 
@@ -115,7 +115,7 @@
 Правило: один шаг = один коммит + полный прогон тестов, поведение 1:1.
 
 **`world_builder.gd`** (1322):
-1. материалы → `scripts/world/props/world_materials.gd` (`test_layout`, `test_prop_generators`);
+1. материалы → `scripts/world/props/terrain_materials_overview.gd` (`test_layout`, `test_prop_generators`);
 2. свет/луна → `winter_light.gd` (`test_winter_biome`);
 3. layout — последним, только если останется >800 строк (`test_layout` — главный страж).
 
@@ -143,7 +143,7 @@
    Удалять?
 2. **Аудио-API** (`play_attack`, `play_hit`, `set_music`) — оставить как контракт под будущий звук
    или вырезать до появления аудио?
-3. **Чужие правки** в `scripts/bug_tracker.gd` и `scripts/world.gd` (незакоммичены, не мои):
+3. **Чужие правки** в `scripts/debug_tracker.gd` и `scripts/game_world_orchestrator.gd` (незакоммичены, не мои):
    `MEMORY_STATIC / 1024` вместо `/1024/1024` и дубль `return _log_file`. Принять, отклонить?
 4. **`hud_senior`** из парковки — доводить (там Container-first лайаут и Theme) или выбросить?
 5. **`TargetManager` по умолчанию 8** — legacy `world.tscn` живёт на 8, единый мир на 12.
@@ -176,7 +176,7 @@ autoload'ы, и любой скрипт с `EventBus`/`BugTracker` даёт ло
 Kenney-паки (32.8 МБ) не тронуты — ждут решения владельца.
 
 ### 8.2 Материалы — `f3ac7b8`
-`scripts/world/props/world_materials.gd`: кэш «ключ → один Resource», ленивая
+`scripts/world/props/terrain_materials_overview.gd`: кэш «ключ → один Resource», ленивая
 текстура микрорельефа, трипланар, emission. `world_builder` 1322 → 1272,
 `_get_or_create_material` стал однострочным делегатом, `enable_detail` берётся
 из `ENABLE_MATERIAL_DETAIL` в `_init`.
@@ -189,7 +189,7 @@ Kenney-паки (32.8 МБ) не тронуты — ждут решения вл
 `mcp_interaction_server.gd` пропускает.
 
 ### 8.4 Свет — `1e59dfe`
-`scripts/world/winter_light.gd`: `build_environment(root, expensive_gi)` (106 строк)
+`scripts/world/lighting_winter_setup.gd`: `build_environment(root, expensive_gi)` (106 строк)
 и `build_lights(root)`. `world_builder` 1277 → 1158. Код перенесён дословно,
 числа не менялись (луна 1.35, ambient 0.9, ACES 1.2, туман 0.014).
 

@@ -11,8 +11,8 @@ extends Node3D
 ## Scene удаляется после приёмки раскладки — геймплей её не грузит.
 ## ============================================================================
 
-const BiomeMap := preload("res://scripts/world/biome_map.gd")
-const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
+const BiomeMap := preload("res://scripts/world/biome_definition_map.gd")
+const WinterTerrain := preload("res://scripts/world/terrain_winter_layout.gd")
 
 const CHUNK_SIZE: float = 56.0
 const WORLD_SIZE: float = 500.0

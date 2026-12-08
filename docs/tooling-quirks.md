@@ -5,7 +5,7 @@
 ## 1. `validate_script` / `detect_broken_scripts` врут на `class_name` с циклическими зависимостями
 
 **Симптом:** `Script has syntax errors` со строкой `0` и без деталей для `scripts/enemy/enemy.gd`,
-`scripts/enemy/enemy_state_machine.gd`, `scripts/advanced_player_controller.gd`.
+`scripts/enemy/enemy_state_machine.gd`, `scripts/twin_stick_player_controller.gd`.
 
 **Причина:** скан компилирует исходник во временном скрипте, а цикл
 `Enemy -> EnemyStateMachine -> EnemyStatePatrol -> EnemyState -> Enemy` в таком контексте не разрешается.
@@ -40,7 +40,7 @@ print((s as GDScript).get_instance_base_type())  # пусто => скрипт н
 **Причина:** в той же сессии в игру отправлялся ввод и удалялись узлы инструментами probe:
 `simulate_runtime_input_action`, `delete_runtime_node`, `update_runtime_node_property`.
 Убрать врага из группы `enemies` может не только `Enemy._die()` (`scripts/enemy/enemy.gd:374`),
-но и debug-инструмент (`scripts/mcp_interaction_server.gd:2034`, `:2059`).
+но и debug-инструмент (`scripts/mcp_node_server.gd:2034`, `:2059`).
 
 **Правило:** прежде чем сообщать о «самоходном» поведении, воспроизведи его прогоном без инъекций.
 Инвариант «без ввода нет боя» держит `tests/test_player_idle.gd`.

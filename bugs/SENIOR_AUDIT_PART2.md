@@ -9,7 +9,7 @@
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: target_manager.gd зависит от EventBus без проверки
 
-**Файл:** `scripts/target_manager.gd:52`
+**Файл:** `scripts/enemy_target_manager.gd:52`
 ```gdscript
 EventBus.target_progress_changed.emit(cleared_targets, total_targets)
 ```
@@ -32,7 +32,7 @@ if is_instance_valid(EventBus):
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: BugTracker вызывается без проверки null
 
-**Файлы:** `scripts/target_manager.gd`, `scripts/game_manager.gd`, `scripts/game_state_manager.gd`
+**Файлы:** `scripts/enemy_target_manager.gd`, `scripts/hitstop_manager.gd`, `scripts/application_state_manager.gd`
 
 ### Проблема
 ```gdscript
@@ -61,7 +61,7 @@ if BugTracker != null:
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: world_builder.gd загружает шейдер каждый раз
 
-**Файл:** `scripts/world/world_builder.gd:414`
+**Файл:** `scripts/world/world_construction_builder.gd:414`
 ```gdscript
 func _make_wind_material(base_color: Color) -> ShaderMaterial:
     var mat := ShaderMaterial.new()
@@ -96,7 +96,7 @@ func _make_wind_material(base_color: Color) -> ShaderMaterial:
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: env.glow_hdr_scale — свойство удалено в Godot 4.x
 
-**Файл:** `scripts/world/world_builder.gd:114`
+**Файл:** `scripts/world/world_construction_builder.gd:114`
 ```gdscript
 env.glow_hdr_scale = 2.0
 ```
@@ -125,7 +125,7 @@ env.glow_strength = 2.0
 
 ## 🔥 КРИТИЧЕСКАЯ ПРОБЛЕМА: setup_gpu_particle_collisions() вызывается, но коллизия не работает
 
-**Файл:** `scripts/world/world_builder.gd:586-591`
+**Файл:** `scripts/world/world_construction_builder.gd:586-591`
 ```gdscript
 func setup_gpu_particle_collisions() -> void:
     var gpu_col := GPUParticlesCollisionBox3D.new()
@@ -221,7 +221,7 @@ func _generate_spawn_spots(count: int) -> Array[Vector3]:
 
 ## ⚠️ СЕРЬЁЗНАЯ ПРОБЛЕма: game_state_manager.gd — emit строки вместо enum
 
-**Файл:** `scripts/game_state_manager.gd:39`
+**Файл:** `scripts/application_state_manager.gd:39`
 ```gdscript
 state_changed.emit(new_name)  # ← new_name — это String, а не GameState
 ```

@@ -11,10 +11,10 @@ extends Node
 ## Запуск: godot --headless --path . res://scenes/tests/test_render_budget.tscn
 ## ============================================================================
 
-const WinterTerrain := preload("res://scripts/world/winter_terrain.gd")
-const ChunkStreamer := preload("res://scripts/world/chunk_streamer.gd")
-const HouseGenerator := preload("res://scripts/world/props/house_generator.gd")
-const MeshMerger := preload("res://scripts/world/props/mesh_merger.gd")
+const WinterTerrain := preload("res://scripts/world/terrain_winter_layout.gd")
+const ChunkStreamer := preload("res://scripts/world/level_chunk_streamer.gd")
+const HouseGenerator := preload("res://scripts/world/props/structure_house_generator.gd")
+const MeshMerger := preload("res://scripts/world/props/mesh_merger_utils.gd")
 
 const SEED: int = 777
 

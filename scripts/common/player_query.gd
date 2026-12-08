@@ -7,7 +7,7 @@ extends RefCounted
 ## Здесь один контракт: найти первого живого игрока / собрать врагов.
 ## ============================================================================
 
-const PlayerController := preload("res://scripts/advanced_player_controller.gd")
+const PlayerController := preload("res://scripts/twin_stick_player_controller.gd")
 
 
 ## Первый игрок в группе "player" или null.

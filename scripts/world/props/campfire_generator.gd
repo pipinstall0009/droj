@@ -1,4 +1,4 @@
-extends "res://scripts/world/props/prop_generator.gd"
+extends "res://scripts/world/props/structure_prop_generator.gd"
 ## ============================================================================
 ## КОСТЁР — композиция примитивов: камни по кругу, поленья крест-накрест,
 ## тлеющий центр с тёплым emission.
