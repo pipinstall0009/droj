@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackedScene>
+    <subclass name=":Node3D"">
+        <node_name>world</node_name>
+        <children>
+            <Node3D>
+                <name>World</name>
+            </Node3D>
+            <Node3D>
+                <name>Actors</name>
+            </Node3D>
+            <Node3D>
+                <name>UI</name>
+            </Node3D>
+        </children>
+    </subclass>
+</PackedScene>
