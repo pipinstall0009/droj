@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackedScene>
+    <subclass name=":Node3D"">
+        <node_name>enemy</node_name>
+    </subclass>
+</PackedScene>
