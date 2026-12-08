@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackedScene>
+    <subclass name=":Node"">
+        <node_name>pause_menu</node_name>
+    </subclass>
+</PackedScene>
