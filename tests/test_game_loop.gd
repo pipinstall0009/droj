@@ -70,7 +70,7 @@ func _test_death_screen() -> int:
 		_fail("мир не поставлен на паузу на экране смерти")
 		failures += 1
 	var ui := world.get_node_or_null("UI")
-	if ui == null or not bool(ui.get("_end_screen_shown")):
+	if ui == null or not bool(ui.call("is_end_screen_shown")):
 		_fail("экран смерти не показан")
 		failures += 1
 	if _died_count != 1:

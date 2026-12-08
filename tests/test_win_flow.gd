@@ -58,12 +58,13 @@ func _ready() -> void:
 		printerr("[win-test] FAIL: мир не поставлен на паузу на экране победы")
 		failures += 1
 	var ui := _world.get_node_or_null("UI")
-	if ui == null or not bool(ui.get("_end_screen_shown")):
+	if ui == null or not bool(ui.call("is_end_screen_shown")):
 		printerr("[win-test] FAIL: экран победы не показан")
 		failures += 1
 	else:
-		var restart_btn := ui.get("_end_btn_restart") as Button
-		var menu_btn := ui.get("_end_btn_menu") as Button
+		var end_screen: Node = ui.get("_end_screen")
+		var restart_btn := end_screen.get("_btn_restart") as Button
+		var menu_btn := end_screen.get("_btn_menu") as Button
 		if restart_btn == null or not restart_btn.visible:
 			printerr("[win-test] FAIL: на экране победы нет кнопки Заново")
 			failures += 1

@@ -10,6 +10,7 @@ extends RefCounted
 
 # --- Тексты меню паузы ---
 const BTN_CONTINUE: String = "ПРОДОЛЖИТЬ"
+const BTN_SAVE: String = "СОХРАНИТЬ"
 const BTN_MAIN_MENU: String = "В ГЛАВНОЕ МЕНЮ"
 const BTN_BACK: String = "НАЗАД"
 const TITLE_SAVE_GAME: String = "СОХРАНИТЬ ИГРУ"

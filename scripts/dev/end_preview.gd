@@ -39,4 +39,4 @@ func _ready() -> void:
 		if widget is CanvasItem:
 			(widget as CanvasItem).visible = false
 
-	ui.call("_show_end_screen", win)
+	ui.game_over(win, 0, 0)

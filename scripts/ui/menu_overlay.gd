@@ -39,6 +39,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_frame()
 	_build_content(_content)
+	_fit_scroll_height.call_deferred()
+	get_viewport().size_changed.connect(_fit_scroll_height)
 	_animate_in()
 
 
@@ -71,6 +73,51 @@ func rebuild_content() -> void:
 		_content.remove_child(child)
 		child.queue_free()
 	_build_content(_content)
+	_fit_scroll_height.call_deferred()
+
+
+## Высота области прокрутки: по высоте содержимого, но не выше предела панели
+## и высоты экрана. Без этого ScrollContainer с нулевым минимумом схлопывается
+## в VBoxContainer, и в окне остаются только заголовок, подзаголовок и «НАЗАД».
+func _fit_scroll_height() -> void:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return
+	if _content == null or not is_instance_valid(_content):
+		return
+	# Предел: PANEL_MAX_HEIGHT и высота экрана за вычетом заголовка, подзаголовка,
+	# разделителя, кнопки «НАЗАД» и отступов панели.
+	var view_height: float = get_viewport_rect().size.y
+	var chrome: float = 190.0
+	var limit: float = maxf(minf(PANEL_MAX_HEIGHT, view_height - chrome), 160.0)
+	var content_height: float = _content.get_combined_minimum_size().y
+	if content_height <= 0.0:
+		# Минимум ещё не пересчитан (первый кадр окна) — берём предел панели.
+		content_height = limit
+	_scroll.custom_minimum_size = Vector2(0.0, minf(content_height, limit))
+
+
+## Дата слота в человеческом виде: «08.12.2026 · 12:27».
+## Time.get_datetime_string_from_unix_time отдаёт ISO-строку с «T», которая
+## в кнопке слота читается как машинный код.
+static func format_datetime(stamp_unix: int) -> String:
+	if stamp_unix <= 0:
+		return "—"
+	var dt: Dictionary = Time.get_datetime_dict_from_unix_time(stamp_unix)
+	return "%02d.%02d.%d · %02d:%02d" % [
+		int(dt.get("day", 0)), int(dt.get("month", 0)), int(dt.get("year", 0)),
+		int(dt.get("hour", 0)), int(dt.get("minute", 0)),
+	]
+
+
+## Длительность в «1 ч 05 мин» / «12 мин» / «45 с».
+static func format_playtime(seconds: float) -> String:
+	var total: int = maxi(int(seconds), 0)
+	if total < 60:
+		return "%d с" % total
+	var minutes: int = total / 60
+	if minutes >= 60:
+		return "%d ч %02d мин" % [minutes / 60, minutes % 60]
+	return "%d мин" % minutes
 
 
 func _build_frame() -> void:

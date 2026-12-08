@@ -36,6 +36,7 @@ var _fullscreen_toggle: CheckButton
 var _vsync_toggle: CheckButton
 var _quality_option: OptionButton
 var _quality_hint: Label
+var _bind_hint: Label
 
 
 func _window_title() -> String:
@@ -92,6 +93,10 @@ func _build_content(box: VBoxContainer) -> void:
 	box.add_child(make_section("УПРАВЛЕНИЕ"))
 	for action in ACTIONS:
 		box.add_child(_keybind_row(action))
+
+	_bind_hint = make_paragraph(
+		"Нажмите на клавишу действия, чтобы переназначить. Esc — отмена.", 13)
+	box.add_child(_bind_hint)
 
 	var reset := make_button("СБРОСИТЬ НАСТРОЙКИ")
 	reset.name = "Btn_Reset"
@@ -179,6 +184,9 @@ func _keybind_row(action: String) -> HBoxContainer:
 func _on_rebind_pressed(action: String, button: Button) -> void:
 	_capturing_action = action
 	button.text = "Нажмите клавишу…"
+	if _bind_hint != null:
+		_bind_hint.text = "Новая клавиша для «%s». Esc — отмена." % str(
+			ACTION_TITLES.get(action, action))
 
 
 func _on_quality_selected(index: int) -> void:
@@ -206,6 +214,8 @@ func _on_reset() -> void:
 	for action in _key_buttons.keys():
 		(_key_buttons[action] as Button).text = SettingsManager.get_key_name(str(action))
 	_update_quality_hint()
+	if _bind_hint != null:
+		_bind_hint.text = "Настройки сброшены к умолчаниям проекта."
 
 
 ## Перехват клавиши для перебинда. Работает, пока окно открыто.
@@ -217,7 +227,26 @@ func _input(event: InputEvent) -> void:
 		var keycode: int = (event as InputEventKey).physical_keycode
 		var action := _capturing_action
 		_capturing_action = ""
-		if keycode != KEY_ESCAPE:
-			SettingsManager.set_keybinding(action, keycode)
-		if _key_buttons.has(action):
-			(_key_buttons[action] as Button).text = SettingsManager.get_key_name(action)
+		if keycode == KEY_ESCAPE:
+			if _bind_hint != null:
+				_bind_hint.text = "Переназначение отменено."
+			_refresh_keybind_button(action)
+			return
+		# Конфликт: клавиша занята другим действием — не меняем биндинг молча.
+		var conflict: String = SettingsManager.find_key_conflict(action, keycode)
+		if not conflict.is_empty():
+			if _bind_hint != null:
+				_bind_hint.text = "Клавиша %s уже занята действием «%s» — биндинг не изменён." % [
+					SettingsManager.get_key_name(action), str(ACTION_TITLES.get(conflict, conflict))]
+			_refresh_keybind_button(action)
+			return
+		SettingsManager.set_keybinding(action, keycode)
+		_refresh_keybind_button(action)
+		if _bind_hint != null:
+			_bind_hint.text = "«%s» → %s." % [
+				str(ACTION_TITLES.get(action, action)), SettingsManager.get_key_name(action)]
+
+
+func _refresh_keybind_button(action: String) -> void:
+	if _key_buttons.has(action):
+		(_key_buttons[action] as Button).text = SettingsManager.get_key_name(action)

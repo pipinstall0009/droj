@@ -14,8 +14,6 @@ extends Node
 ## расширенным дампом в ai_debug.log; ряд багов чинится на лету (авто-фиксы).
 ## Пишет в res://ai_debug.log; в экспортной сборке — fallback на user://.
 
-const LOG_FILE_PATH: String = "res://ai_debug.log"
-const MAX_HISTORY_CAPACITY: int = 30
 const GraphicsAudit := preload("res://scripts/debug/graphics_audit.gd")
 
 # --- Пороги (коммерческий инди-стандарт, десктоп-слэшер). -----------------
@@ -33,11 +31,9 @@ const TIME_SCALE_DEAD: float = 0.01            # застывший Hit-Stop
 const INPUT_BUFFER_MAX: int = 32               # переполнение буфера команд
 const _SCAN_INTERVAL: float = 2.0  # Optimized: 2s instead of 1s to reduce CPU load
 
-var _action_history: Array[String] = []
+# Журнал и дампы вынесены в DebugDump (scripts/debug/debug_dump.gd).
+var _dump := DebugDump.new()
 var _scan_timer: float = 0.0
-var _log_path := LOG_FILE_PATH
-# Кэш открытого файла лога: дозапись без переоткрытия на каждую step().
-var _log_file: FileAccess = null
 
 # Анти-спам флаги (одна ошибка — один дамп, пока не исчезнет).
 var _flags: Dictionary = {}
@@ -71,7 +67,6 @@ const GRAPHICS_AUDIT_TRIGGER_DELAY: float = 0.2
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
-	_clear_previous_log()
 	step("Total QA Automation Framework activated (50-bug sweep auditor).")
 	# Подписка на событие удара: для VRAM-скачка при вспышке попадания.
 	# Автолоад EventBus объявлен первым — к этому моменту он уже инициализирован.
@@ -90,16 +85,9 @@ func _process(delta: float) -> void:
 
 
 ## Фиксация шагов геймплея. Доступна из любой точки проекта.
-## Только debug-сборка: в release нет ни файла, ни консоли — пошаговое
-## логирование (строка + flush на каждый шаг) не должно стоить кадра.
+## Делегирует в DebugDump (там же гейт debug-сборки и файловый кэш).
 func step(action_description: String) -> void:
-	if not OS.is_debug_build():
-		return
-	var timestamp: String = Time.get_time_string_from_system()
-	var formatted_log: String = "[%s] [AI-STEP]: %s" % [timestamp, action_description]
-	_push_to_history(formatted_log)
-	_write_to_file(formatted_log)
-	print_rich("[color=cyan]%s[/color]" % formatted_log)
+	_dump.step(action_description)
 
 
 ## Публичный вход для точечных репортов из геймплей-кода.
@@ -334,10 +322,8 @@ func _audit_data_integrity() -> void:
 			node.set("_invulnerable", false)
 			if _flag_once("god_mode_leak"):
 				dump_critical_error("[AI-DATA-BUG]: God Mode Leak! _invulnerable stuck true with expired timer — force-cleared.", "Data Integrity")
-	# 50. Black Box Buffer Overrun: история ограничена 30 строками.
-	if _action_history.size() > MAX_HISTORY_CAPACITY:
-		while _action_history.size() > MAX_HISTORY_CAPACITY:
-			_action_history.pop_front()
+	# 50. Black Box Buffer Overrun: история ограничена окном в DebugDump.
+	_dump.trim_history()
 
 
 # --- VRAM-МОНИТОРИНГ ---------------------------------------------------------------
@@ -538,7 +524,7 @@ func _run_graphics_hierarchy_audit() -> void:
 	step("[AI-UI-AUDIT]: Graphics pipeline hierarchy audit triggered (GAME_OVER one-shot).")
 	var result := GraphicsAudit.audit(scene)
 	for line in result["report"]:
-		_write_to_file("[AI-UI-AUDIT]: %s" % line)
+		_dump.write_line("[AI-UI-AUDIT]: %s" % line)
 	for violation in result["violations"]:
 		dump_critical_error(
 			"[AI-UI-AUDIT-ERROR]: Font Cache Corruption Risk! %s. Move the shader node UP in the scene tree so it renders UNDER the text." % violation,
@@ -581,75 +567,10 @@ func _entity_stationary(key: String, pos: Vector3, seconds: float) -> bool:
 
 
 ## Расширенный дамп для ИИ: полная картина железа, движка и рендера.
+## Форматирование и запись — в DebugDump (scripts/debug/debug_dump.gd).
 func dump_critical_error(error_context: String, script_origin: String = "Unknown") -> void:
-	var timestamp: String = Time.get_datetime_string_from_system()
-	push_error("[AI-DIAGNOSTICS] [%s] -> %s" % [script_origin, error_context])
-
-	var dump: Array[String] = []
-	dump.append("\n==============================================================================")
-	dump.append("!!! LEAD-LEVEL AUTOMATED PROFILER REPORT FOR AI AGENT !!!")
-	dump.append("TIMESTAMP: %s | COMPONENT: %s" % [timestamp, script_origin])
-	dump.append("CRITICAL METRIC VIOLATION: %s" % error_context)
-	dump.append("------------------------------------------------------------------------------")
-	dump.append("HARDWARE & ENGINE STATS:")
-	dump.append("  - Current FPS                  : %d" % Performance.get_monitor(Performance.TIME_FPS))
-	dump.append("  - Process Time (Frametime)     : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0))
-	dump.append("  - Physics Time                 : %.4f ms" % (float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0))
-	dump.append("  - VRAM (Video Memory Used)     : %.2f MB" % float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)))
-	dump.append("  - RAM (Static System Memory)   : %.2f MB" % (float(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024.0 / 1024.0))
-	dump.append("  - Total Active Nodes in Hierarchy: %d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	dump.append("  - Dead Nodes (Orphans) In Limbo: %d" % Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
-	dump.append("  - Engine Time Scale            : %.3f" % Engine.time_scale)
-	dump.append("------------------------------------------------------------------------------")
-	dump.append("3D RENDER ENGINE DATA:")
-	dump.append("  - Draw Calls (Render Passes)   : %d" % Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	dump.append("  - Polygons/Triangles Rendered  : %d" % Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-	dump.append("  - 3D Mesh Instances in Frame   : %d" % Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
-	dump.append("------------------------------------------------------------------------------")
-	dump.append("LAST %d ACTIONS IN CHRONOLOGICAL ORDER:" % _action_history.size())
-	for action in _action_history:
-		dump.append("  %s" % action)
-	dump.append("==============================================================================\n")
-
-	for line in dump:
-		_write_to_file(line)
-
-
-func _push_to_history(log_line: String) -> void:
-	_action_history.append(log_line)
-	if _action_history.size() > MAX_HISTORY_CAPACITY:
-		_action_history.pop_front()
-
-
-func _write_to_file(text: String) -> void:
-	var file := _ensure_log_file()
-	if file == null:
-		return
-	file.seek_end()
-	file.store_line(text)
-	file.flush()
-
-
-## Открывает лог один раз и держит дескриптор до выгрузки — вместо
-## FileAccess.open()/close() на каждую запись (сильное трение на диске в бою).
-func _ensure_log_file() -> FileAccess:
-	if _log_file != null and _log_file.is_open():
-		return _log_file
-	_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
-	if _log_file == null and _log_path == LOG_FILE_PATH:
-		_log_path = "user://ai_debug.log"
-		_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
-	return _log_file
+	_dump.dump_critical_error(error_context, script_origin)
 
 
 func _exit_tree() -> void:
-	if _log_file != null and _log_file.is_open():
-		_log_file.close()
-		_log_file = null
-
-
-func _clear_previous_log() -> void:
-	var file := FileAccess.open(_log_path, FileAccess.WRITE)
-	if file:
-		file.store_line("[SYSTEM INITIALIZATION] New Debug Session Started: " + Time.get_datetime_string_from_system())
-		file.close()
+	_dump.close()

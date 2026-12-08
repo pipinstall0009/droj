@@ -1,5 +1,5 @@
 extends Node3D
-## «ВЕДМАК 90» — world.gd: оркестратор сцены. Настраивает порядок инициализации
+## «ДРОЖЬ» — world.gd: оркестратор сцены. Настраивает порядок инициализации
 ## (InputSetup → TargetManager → мир → игрок → враги → 3D-системы), связывает
 ## сигналы боя с интерфейсом через GameManager. Само построение мира вынесено в
 ## WorldBuilder (scripts/world/world_construction_builder.gd), спавн актёров — в ActorSpawner

@@ -15,7 +15,9 @@ uniform float film_grain : hint_range(0.0, 0.1) = 0.03;
 uniform float vignette_intensity : hint_range(0.0, 1.0) = 0.4;
 
 void fragment() {
-	vec2 screen_uv = SCREEN_UV;
+	// Клампим UV у краёв: при сэмплировании за границей экрана (аберрация,
+	// DoF-смещения) repeat_disable иначе даёт кровотечение текстуры на Vulkan.
+	vec2 screen_uv = clamp(SCREEN_UV, vec2(0.0), vec2(1.0));
 	vec3 color = texture(screen_tex, screen_uv).rgb;
 
 	// Размер экранной текстуры: SCREEN_PIXEL_SIZE доступен только в vertex,

@@ -46,9 +46,9 @@ func _build_content(box: VBoxContainer) -> void:
 
 	box.add_child(make_section("СОХРАНЕНИЯ"))
 	box.add_child(make_row("Занято слотов", "%d из %d" % [used, SaveManager.MAX_SLOTS], true))
-	box.add_child(make_row("Суммарное время в мире", _format_playtime(total_playtime)))
+	box.add_child(make_row("Суммарное время в мире", format_playtime(total_playtime)))
 	if latest_slot >= 0:
-		var date_text := Time.get_datetime_string_from_unix_time(int(latest_time))
+		var date_text: String = format_datetime(int(latest_time))
 		box.add_child(make_row("Последнее сохранение",
 			"Слот %d · %s" % [latest_slot + 1, date_text]))
 	else:
@@ -71,7 +71,7 @@ func _build_content(box: VBoxContainer) -> void:
 			var total: int = int(meta.get("total_targets", 0))
 			var progress: String = "—" if total <= 0 else "%d/%d" % [cleared, total]
 			box.add_child(make_row(
-				"Слот %d · %s" % [i + 1, _format_playtime(float(meta.get("playtime", 0.0)))],
+				"Слот %d · %s" % [i + 1, format_playtime(float(meta.get("playtime", 0.0)))],
 				"зачищено %s" % progress))
 
 	box.add_child(make_divider())
@@ -79,9 +79,14 @@ func _build_content(box: VBoxContainer) -> void:
 	var loc: Dictionary = GameFlow.current_location()
 	box.add_child(make_row("Выбранная локация", str(loc.get("title", "")), true))
 	box.add_child(make_row("Описание", str(loc.get("subtitle", ""))))
-	box.add_child(make_row("Время в этой сессии", _format_playtime(GameFlow.playtime)))
+	box.add_child(make_row("Время в этой сессии", format_playtime(GameFlow.playtime)))
 	box.add_child(make_row("Слот текущей игры",
 		"автосейв" if GameFlow.current_slot < 0 else "Слот %d" % (GameFlow.current_slot + 1)))
+
+	# Локация: какая сцена откроется по «НОВАЯ ИГРА» и какая загружена сейчас.
+	var scene_path: String = str(loc.get("scene", ""))
+	box.add_child(make_row("Сцена", "единый мир" if scene_path == GameFlow.WORLD_SCENE
+		else "деревня (legacy)"))
 
 	box.add_child(make_divider())
 	box.add_child(make_section("ПРОГРЕСС УРОВНЯ"))
@@ -117,8 +122,4 @@ func _build_content(box: VBoxContainer) -> void:
 		InventoryManager.total_weight(), InventoryManager.max_weight]))
 
 
-func _format_playtime(seconds: float) -> String:
-	var minutes := floori(seconds / 60.0)
-	if minutes >= 60:
-		return "%d ч %02d мин" % [floori(float(minutes) / 60.0), minutes % 60]
-	return "%d мин" % minutes
+

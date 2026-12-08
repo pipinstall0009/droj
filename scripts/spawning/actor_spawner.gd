@@ -9,6 +9,13 @@ class_name ActorSpawner
 var _actors_root: Node3D
 var _total_enemies: int = 8
 
+## Запасные точки спавна для legacy-мира без процедурной раскладки. Единый мир
+## всегда передаёт spots_override из VillageLayout, поэтому это лишь фолбэк.
+const FALLBACK_SPAWN_SPOTS: Array[Vector3] = [
+	Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
+	Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
+]
+
 
 ## Передаём корень актёров ($Actors) и количество врагов.
 func initialize(actors_root: Node3D, total_enemies: int) -> void:
@@ -44,10 +51,7 @@ func spawn_player() -> AdvancedPlayerController:
 func spawn_enemies(spots_override: Array[Vector3] = []) -> Array[Enemy]:
 	var spots: Array[Vector3] = []
 	if spots_override.is_empty():
-		spots.assign([
-			Vector3(6, 0, 6), Vector3(-7, 0, 7), Vector3(9, 0, -6), Vector3(-9, 0, -8),
-			Vector3(12, 0, 10), Vector3(-12, 0, 4), Vector3(3, 0, 12), Vector3(-5, 0, -13),
-		])
+		spots = FALLBACK_SPAWN_SPOTS.duplicate()
 	else:
 		spots = spots_override
 	# Защита от рассинхрона TOTAL_ENEMIES и списка точек: лишние враги не

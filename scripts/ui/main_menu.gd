@@ -41,6 +41,9 @@ var _toast_tween: Tween
 
 
 func _ready() -> void:
+	# Группа для UIManager: пока меню в дереве, экраны открывают его окна,
+	# а не полноэкранные сцены из UIManager.
+	add_to_group("main_menu")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameStateManager.change_state(GameStateManager.GameState.MAIN_MENU)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -183,7 +186,7 @@ func _build_ui() -> void:
 
 func _build_buttons() -> void:
 	var items: Array = [
-		{ "text": "НОВАЯ ИГРА", "rune": "Н", "action": GameFlow.start_new_game },
+		{ "text": "НОВАЯ ИГРА", "rune": "Н", "action": _start_new_game },
 		{ "text": _location_caption(), "rune": "Л", "action": _open_locations },
 		{ "text": "ЗАГРУЗИТЬ", "rune": "З", "action": _open_saves },
 		{ "text": "НАСТРОЙКИ", "rune": "С", "action": _open_settings },
@@ -332,6 +335,37 @@ func _layout() -> void:
 
 
 # ------------------------------------------------------------------ действия
+
+## Esc — единый путь «назад» через стек меню: открытое окно закроется,
+## в самом меню нажатие ничего не делает. Окна обрабатывают Esc первыми
+## (MenuOverlay._unhandled_input), сюда событие доходит уже без окна.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		MenuStateMachine.request_back()
+
+
+## Новая игра. Если автосейв уже есть, сначала спрашиваем подтверждение:
+## иначе первая же минута в мире перезапишет последнюю точку сохранения.
+func _start_new_game() -> void:
+	if not _has_autosave():
+		GameFlow.start_new_game()
+		return
+	var overlay := ConfirmOverlay.new()
+	overlay.name = "NewGameOverlay"
+	overlay.setup("Начать новую игру? Автосохранение прошлой игры будет перезаписано.",
+		"НАЧАТЬ")
+	overlay.confirmed.connect(GameFlow.start_new_game)
+	_open_overlay(overlay, MenuStateMachine.MenuState.MAIN)
+
+
+## Есть ли автосейв (слот GameFlow.AUTOSAVE_SLOT), который будет перезаписан.
+func _has_autosave() -> bool:
+	var slots: Array[Dictionary] = SaveManager.get_slot_list()
+	if slots.size() <= GameFlow.AUTOSAVE_SLOT:
+		return false
+	return bool(slots[GameFlow.AUTOSAVE_SLOT].get("exists", false))
+
 
 func _show_toast(text: String) -> void:
 	_toast.text = text

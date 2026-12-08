@@ -52,18 +52,21 @@ const WORLD_SIZE: float = 500.0
 
 ## Массовые типы: батчатся в MultiMesh (по одному MMI на часть на вариант).
 ## Количество берётся из профиля биома чанка по ключу "key" (0 — тип не спавнится).
+## "id" — стабильное короткое имя для узла MultiMeshInstance3D. Оно НЕ выводится
+## из имени файла: переименование скрипта не должно ломать имена узлов и тесты
+## (test_render_budget ждёт MM_tree_generator_v0_*, test_zone_props — MM_z_*).
 const MASS_TYPES: Array[Dictionary] = [
-	{ "script": TreeGenerator, "key": "trees" },
-	{ "script": RockGenerator, "key": "rocks" },
-	{ "script": RuinColumn, "key": "columns" },
-	{ "script": RuinRubble, "key": "rubble" },
-	{ "script": SwampReeds, "key": "reeds" },
-	{ "script": SwampSnag, "key": "snags" },
-	{ "script": SwampPuddle, "key": "puddles" },
-	{ "script": SwampMist, "key": "mist" },
-	{ "script": FieldGrass, "key": "grass" },
-	{ "script": ForestOak, "key": "oaks" },
-	{ "script": GorgeBoulder, "key": "boulders" },
+	{ "script": TreeGenerator, "key": "trees", "id": "tree_generator" },
+	{ "script": RockGenerator, "key": "rocks", "id": "rock_generator" },
+	{ "script": RuinColumn, "key": "columns", "id": "z_ruin_column" },
+	{ "script": RuinRubble, "key": "rubble", "id": "z_ruin_rubble" },
+	{ "script": SwampReeds, "key": "reeds", "id": "z_swamp_reeds" },
+	{ "script": SwampSnag, "key": "snags", "id": "z_swamp_snag" },
+	{ "script": SwampPuddle, "key": "puddles", "id": "z_swamp_puddle" },
+	{ "script": SwampMist, "key": "mist", "id": "z_swamp_mist" },
+	{ "script": FieldGrass, "key": "grass", "id": "z_field_grass" },
+	{ "script": ForestOak, "key": "oaks", "id": "z_forest_oak" },
+	{ "script": GorgeBoulder, "key": "boulders", "id": "z_gorge_boulder" },
 ]
 ## Уникальные типы: отдельные инстансы из того же сида чанка.
 const UNIQUE_TYPES: Array[Dictionary] = [
@@ -299,7 +302,7 @@ func _build_chunk(cell: Vector2i) -> void:
 				"scale": rng.randf_range(0.85, 1.2),
 				"variant": rng.randi_range(0, mass_variants - 1),
 			})
-		mmi_count += _batch_mass(chunk, def["script"], type_index, placements, rng)
+		mmi_count += _batch_mass(chunk, def["script"], def["id"], type_index, placements, rng)
 		instances += placements.size()
 
 	# --- Уникальные типы: отдельные инстансы.
@@ -363,7 +366,7 @@ func _take_cell(rng: RandomNumberGenerator, occupied: Dictionary) -> Variant:
 
 ## Батчинг массового типа в MultiMesh: по одному MMI на часть/вариант.
 ## Возвращает число созданных MultiMeshInstance3D.
-func _batch_mass(chunk: Node3D, script: GDScript, type_index: int,
+func _batch_mass(chunk: Node3D, script: GDScript, type_id: String, type_index: int,
 		placements: Array, rng: RandomNumberGenerator) -> int:
 	var by_variant: Dictionary = {}
 	for placement in placements:
@@ -388,8 +391,9 @@ func _batch_mass(chunk: Node3D, script: GDScript, type_index: int,
 			var mmi := MultiMeshInstance3D.new()
 			# Имя обязано быть уникальным (вариант + индекс части): дубликаты
 			# Godot переименовывает глобальным счётчиком, и дерево перестаёт
-			# быть детерминированным (@MultiMeshInstance3D@N).
-			mmi.name = "MM_%s_v%d_p%d" % [script.resource_path.get_file().get_basename(), int(variant), part_index]
+			# быть детерминированным (@MultiMeshInstance3D@N). type_id —
+			# стабильный короткий id из MASS_TYPES, а не имя файла.
+			mmi.name = "MM_%s_v%d_p%d" % [type_id, int(variant), part_index]
 			mmi.multimesh = mm
 			mmi.material_override = part["material"]
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mass_shadows \

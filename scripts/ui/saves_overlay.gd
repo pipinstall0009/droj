@@ -80,17 +80,17 @@ func _initial_focus() -> Control:
 	return _back_button
 
 
-## Подпись слота: «Слот 1 — дата · время · зачистка».
+## Подпись слота: «Слот 1 — 08.12.2026 · 12:27 · 3 мин · зачищено 4/12».
 func _slot_caption(index: int, meta: Dictionary) -> String:
 	if not bool(meta.get("exists", false)):
 		return "Слот %d — пусто" % (index + 1)
 	var stamp: int = int(meta.get("timestamp_unix", 0.0))
-	var date_text: String = Time.get_datetime_string_from_unix_time(stamp)
+	var date_text: String = format_datetime(stamp)
 	var cleared: int = int(meta.get("cleared_targets", 0))
 	var total: int = int(meta.get("total_targets", 0))
 	var progress: String = "прогресс —" if total <= 0 else "зачищено %d/%d" % [cleared, total]
 	return "Слот %d — %s · %s · %s" % [
-		index + 1, date_text, _format_playtime(float(meta.get("playtime", 0.0))), progress,
+		index + 1, date_text, format_playtime(float(meta.get("playtime", 0.0))), progress,
 	]
 
 
@@ -117,10 +117,3 @@ func _show_hint(text: String) -> void:
 	if _hint == null:
 		return
 	_hint.text = text
-
-
-func _format_playtime(seconds: float) -> String:
-	var minutes := floori(seconds / 60.0)
-	if minutes >= 60:
-		return "%d ч %02d мин" % [floori(float(minutes) / 60.0), minutes % 60]
-	return "%d мин" % minutes

@@ -18,6 +18,7 @@ func _ready() -> void:
 	var pos_xz: Vector2 = Vector2.INF
 	var sweep: bool = false
 	var scene_path: String = ""
+	var menu_press: int = -1
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--target="):
 			target = arg.trim_prefix("--target=")
@@ -29,6 +30,9 @@ func _ready() -> void:
 			yaw = float(arg.trim_prefix("--yaw="))
 		elif arg.begins_with("--scene="):
 			scene_path = arg.trim_prefix("--scene=")
+		elif arg.begins_with("--menu="):
+			# Нажать кнопку главного меню по индексу (0..7) перед снимком.
+			menu_press = int(arg.trim_prefix("--menu="))
 		elif arg == "--sweep-light":
 			sweep = true
 		elif arg.begins_with("--pos="):
@@ -47,6 +51,15 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	await get_tree().create_timer(settle).timeout
+
+	if menu_press >= 0:
+		# Снимок окна главного меню: нажимаем кнопку и ждём анимацию окна.
+		var menu_button := find_child("Menu_%d" % menu_press, true, false) as Button
+		if menu_button == null:
+			print("[shot] menu: кнопка Menu_%d не найдена" % menu_press)
+		else:
+			menu_button.pressed.emit()
+			await get_tree().create_timer(0.5).timeout
 
 	if sweep:
 		_sweep_light(out_path, "res://.tmp")

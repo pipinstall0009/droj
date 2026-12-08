@@ -32,24 +32,24 @@ func _check_seed(seed_value: int) -> int:
 	builder.generate_layout(seed_value)
 	var failures: int = 0
 	var spawns: Array[Vector3] = builder.get_enemy_spawn_points()
-	if spawns.size() != WorldBuilder.ENEMY_SPAWN_COUNT:
+	if spawns.size() != VillageLayout.ENEMY_SPAWN_COUNT:
 		printerr("[layout-test] seed %d: точек спавна %d, ожидалось %d" % [
-			seed_value, spawns.size(), WorldBuilder.ENEMY_SPAWN_COUNT,
+			seed_value, spawns.size(), VillageLayout.ENEMY_SPAWN_COUNT,
 		])
 		failures += 1
 	for i in spawns.size():
 		var flat := Vector2(spawns[i].x, spawns[i].z)
-		if flat.length() < WorldBuilder.ENEMY_SPAWN_MIN_RADIUS - EPS \
-				or flat.length() > WorldBuilder.ENEMY_SPAWN_MAX_RADIUS + EPS:
+		if flat.length() < VillageLayout.ENEMY_SPAWN_MIN_RADIUS - EPS \
+				or flat.length() > VillageLayout.ENEMY_SPAWN_MAX_RADIUS + EPS:
 			printerr("[layout-test] seed %d: спавн %d вне кольца (r=%.2f)" % [
 				seed_value, i, flat.length(),
 			])
 			failures += 1
 		for j in range(i + 1, spawns.size()):
 			var distance: float = flat.distance_to(Vector2(spawns[j].x, spawns[j].z))
-			if distance < WorldBuilder.ENEMY_SPAWN_SEPARATION - EPS:
+			if distance < VillageLayout.ENEMY_SPAWN_SEPARATION - EPS:
 				printerr("[layout-test] seed %d: спавны %d и %d ближе %.2f м (%.2f)" % [
-					seed_value, i, j, WorldBuilder.ENEMY_SPAWN_SEPARATION, distance,
+					seed_value, i, j, VillageLayout.ENEMY_SPAWN_SEPARATION, distance,
 				])
 				failures += 1
 	builder.free()

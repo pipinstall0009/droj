@@ -46,7 +46,7 @@ func build_pause_menu(root: Control) -> void:
 	)
 	pause_menu_box.add_child(continue_btn)
 
-	var save_btn := _make_menu_button(UIConstants.TITLE_SAVE_GAME)
+	var save_btn := _make_menu_button(UIConstants.BTN_SAVE)
 	save_btn.pressed.connect(func(): toggle_save_overlay())
 	pause_menu_box.add_child(save_btn)
 
@@ -67,8 +67,7 @@ func build_save_overlay(root: Control) -> void:
 	var title := Label.new()
 	title.text = UIConstants.TITLE_SAVE_GAME
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	UIStyle.style_label(title, 24, UIStyle.FONT_ACCENT, 4)
 	save_overlay_box.add_child(title)
 
 	for i in SaveManager.MAX_SLOTS:
@@ -137,13 +136,6 @@ func _exit_tree() -> void:
 	super._exit_tree()
 
 ## Вспомогательный метод для создания стилизованной кнопки меню.
+## Стиль общий с HUD и экраном конца игры (UIStyle), поэтому не расходится.
 func _make_menu_button(text: String) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.custom_minimum_size = UIConstants.MENU_BUTTON_SIZE
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_color_override("font_color", UIConstants.FONT_MAIN)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.85, 0.4))
-	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.7, 0.2))
-	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.85, 0.4))
-	return btn
+	return UIStyle.menu_button(text)

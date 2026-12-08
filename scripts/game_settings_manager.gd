@@ -108,14 +108,56 @@ func set_keybinding(action: String, keycode: int) -> void:
 	settings_applied.emit()
 
 
-## Имя клавиши действия: кастомный биндинг или текущий из InputMap.
+## Имя клавиши действия: кастомный биндинг, затем клавиатура из InputMap,
+## затем мышь. «Атака» по умолчанию — ЛКМ, и пустая строка «—» в настройках
+## выглядела бы как незаданное действие.
 func get_key_name(action: String) -> String:
 	if keybinds.has(action):
 		return OS.get_keycode_string(int(keybinds[action]))
+	var mouse_name: String = ""
 	for event in InputMap.action_get_events(action):
 		if event is InputEventKey:
-			return OS.get_keycode_string((event as InputEventKey).physical_keycode)
+			var key := event as InputEventKey
+			if key.physical_keycode != 0:
+				return OS.get_keycode_string(key.physical_keycode)
+		elif event is InputEventMouseButton and mouse_name.is_empty():
+			mouse_name = _mouse_button_name((event as InputEventMouseButton).button_index)
+	if not mouse_name.is_empty():
+		return mouse_name
 	return "—"
+
+
+## Человекочитаемое имя кнопки мыши для строки перебинда.
+func _mouse_button_name(button_index: int) -> String:
+	match button_index:
+		MOUSE_BUTTON_LEFT:
+			return "ЛКМ"
+		MOUSE_BUTTON_RIGHT:
+			return "ПКМ"
+		MOUSE_BUTTON_MIDDLE:
+			return "СКМ"
+		MOUSE_BUTTON_WHEEL_UP:
+			return "Колесо ↑"
+		MOUSE_BUTTON_WHEEL_DOWN:
+			return "Колесо ↓"
+		_:
+			return "Мышь %d" % button_index
+
+
+## Действие, уже занятое этой клавишей (кроме самого action). Пустая строка —
+## конфликта нет. Нужно для предупреждения в настройках: две атаки на одну
+## клавишу иначе молча ломают управление.
+func find_key_conflict(action: String, keycode: int) -> String:
+	for other in InputMap.get_actions():
+		var other_action := str(other)
+		if other_action == action:
+			continue
+		if keybinds.has(other_action) and int(keybinds[other_action]) == keycode:
+			return other_action
+		for event in InputMap.action_get_events(other_action):
+			if event is InputEventKey and (event as InputEventKey).physical_keycode == keycode:
+				return other_action
+	return ""
 
 
 ## Сменить пресет качества. MSAA применяется сразу к текущему вьюпорту,

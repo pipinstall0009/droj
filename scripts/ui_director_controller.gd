@@ -23,16 +23,13 @@ const RUNE_BASE := Color(1.0, 0.9, 0.5, 1.0)
 const DOT_ACTIVE := Color(1.0, 0.22, 0.16)
 const DOT_DONE := Color(0.18, 0.19, 0.24)
 const FONT_RED := Color(0.95, 0.5, 0.45)
-const FONT_MAIN := Color(0.92, 0.92, 0.88)
-const FONT_DIM := Color(0.72, 0.74, 0.8)
-## Палитра паузы — та же, что у главного меню (лёд, сталь, золото).
-const PAUSE_STEEL := Color(0.10, 0.13, 0.18, 0.95)
-const PAUSE_STEEL_HOVER := Color(0.16, 0.22, 0.30, 0.97)
-const PAUSE_EDGE := Color(0.55, 0.72, 0.90, 0.55)
-const PAUSE_EDGE_HOVER := Color(0.80, 0.68, 0.42, 0.9)
-const PAUSE_ICE := Color(0.86, 0.96, 1.0)
-const PAUSE_PLATE := Color(0.07, 0.10, 0.15, 0.92)
-const PAUSE_SERIF: Array[String] = ["Georgia", "Palatino Linotype", "Times New Roman"]
+## Палитра/шрифт/плашки — в UIStyle (общий язык с меню паузы и экраном конца
+## игры). Здесь оставлены короткие псевдонимы, чтобы код HUD читался как раньше.
+const FONT_MAIN := UIStyle.FONT_MAIN
+const FONT_DIM := UIStyle.FONT_DIM
+const PAUSE_ICE := UIStyle.PAUSE_ICE
+const PAUSE_EDGE := UIStyle.PAUSE_EDGE
+const PAUSE_PLATE := UIStyle.PAUSE_PLATE
 
 
 const HP_LAG_DURATION := 0.4         # скорость «догоняния» выгорающей подложки
@@ -69,7 +66,6 @@ var _current_target: Node = null
 var _coins: int = 0
 var _dots: Array[ColorRect] = []
 var _rune_tweens: Array[Tween] = []
-var _toast_tween: Tween
 var _hp_lag_tween: Tween
 var _target_hp_tween: Tween
 var _blood_pulse_tween: Tween
@@ -82,21 +78,19 @@ var _boss_idle_timer := 0.0
 var _boss_took_damage_recently := false
 var _boss_damage_window := 0.0
 
+# ------------------------------------------------------------------ подсистемы UI
+# Меню паузы + выбор слота сохранения и экран конца игры вынесены в отдельные
+# контроллеры (scripts/ui/...). Тосты — в ToastController. Директор связывает
+# их с шиной и держит HUD (HP, босс-бар, клинок, монеты, виньетка).
+var _pause_menu := PauseMenuController.new()
+var _end_screen := EndScreenPanel.new()
+var _toasts: ToastController
+
 # Меню паузы и выбор слота сохранения (спецификация GameFlow).
+## Ссылки для внешних витрин (scripts/dev/pause_preview.gd) и отладки.
 var pause_menu_box: VBoxContainer
 var save_overlay_box: VBoxContainer
 var save_slot_buttons: Array[Button] = []
-var _save_overlay_open := false
-
-# Экран конца игры (смерть/победа, часть 4: игровой цикл).
-var _end_dim: ColorRect
-var _end_center: CenterContainer
-var _end_title: Label
-var _end_hint: Label
-var _end_btn_load: Button
-var _end_btn_menu: Button
-var _end_btn_restart: Button
-var _end_screen_shown := false
 
 
 func _ready() -> void:
@@ -412,7 +406,7 @@ func _initialize_ui_nodes() -> void:
 	pause_title.offset_top = -158
 	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_title.text = "ПАУЗА"
-	pause_title.add_theme_font_override("font", _pause_font())
+	pause_title.add_theme_font_override("font", UIStyle.serif_font())
 	_style_label(pause_title, 56, PAUSE_ICE, 5)
 	pause_title.visible = false
 	root.add_child(pause_title)
@@ -428,10 +422,23 @@ func _initialize_ui_nodes() -> void:
 	pause_hint.visible = false
 	root.add_child(pause_hint)
 
-	# --- Меню паузы и выбор слота сохранения.
-	_build_pause_menu(root)
-	_build_save_overlay(root)
-	_build_end_screen(root)
+	# --- Меню паузы, выбор слота сохранения и экран конца игры.
+	# Контроллеры — узлы-дети директора: им нужен create_tween() и get_tree().
+	_pause_menu.set_show_hint_callback(show_context_hint)
+	_pause_menu.set_continue_callback(_on_pause_continue)
+	add_child(_pause_menu)
+	_pause_menu.build_pause_menu(root)
+	_pause_menu.build_save_overlay(root)
+	pause_menu_box = _pause_menu.pause_menu_box
+	save_overlay_box = _pause_menu.save_overlay_box
+	save_slot_buttons = _pause_menu.save_slot_buttons
+
+	add_child(_end_screen)
+	_end_screen.build(root)
+
+	# Тосты: те же данные, что и раньше, но логика исчезновения — в контроллере.
+	_toasts = ToastController.new(context_toast)
+	add_child(_toasts)
 
 
 ## Реактивное связывание с шиной: UI ничего не знает об игроке/врагах/уровне.
@@ -517,10 +524,9 @@ func _on_game_state_changed(new_state: GameStateManager.GameState) -> void:
 	pause_plate.visible = paused
 	pause_title.visible = paused
 	pause_hint.visible = paused
-	pause_menu_box.visible = paused and not _save_overlay_open
-	if not paused:
-		_save_overlay_open = false
-		save_overlay_box.visible = false
+	# Меню паузы и оверлей сохранений прячет/показывает контроллер: он же
+	# сбрасывает открытый оверлей при выходе из паузы.
+	_pause_menu.set_pause_menu_visible(paused)
 
 	# Шутер-режим: в бою курсор скрыт и захвачен, на паузе/в меню — видим.
 	if paused or new_state == GameStateManager.GameState.GAME_OVER:
@@ -587,15 +593,9 @@ func _make_tbar(under: Texture2D, progress: Texture2D, over: Texture2D, size: Ve
 	return bar
 
 
+## Типографика HUD — общая с меню/экраном конца игры (см. UIStyle).
 func _style_label(label: Label, size: int, color: Color, outline: int = 2) -> void:
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", Color(0.02, 0.015, 0.03, 0.95))
-	label.add_theme_constant_override("outline_size", outline)
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	label.add_theme_constant_override("shadow_offset_x", 2)
-	label.add_theme_constant_override("shadow_offset_y", 2)
-	label.add_theme_constant_override("shadow_outline_size", 3)
+	UIStyle.style_label(label, size, color, outline)
 
 
 func set_hint(text: String) -> void:
@@ -603,18 +603,8 @@ func set_hint(text: String) -> void:
 
 
 func show_context_hint(text: String, duration: float = 3.2) -> void:
-	if _toast_tween and _toast_tween.is_valid():
-		_toast_tween.kill()
-	context_toast.text = text
-	context_toast.visible = true
-	context_toast.modulate.a = 0.0
-	_toast_tween = create_tween()
-	_toast_tween.tween_property(context_toast, "modulate:a", 1.0, 0.25)
-	_toast_tween.tween_interval(duration)
-	_toast_tween.tween_property(context_toast, "modulate:a", 0.0, 0.6)
-	_toast_tween.tween_callback(func() -> void:
-		context_toast.visible = false
-	)
+	if _toasts != null:
+		_toasts.show(text, duration)
 
 
 func set_player_hp(cur: float, max_value: float) -> void:
@@ -844,145 +834,14 @@ func game_over(win: bool, killed: int, total: int) -> void:
 	hint_label.text = "Ctrl+R — заново"
 	for d in _dots:
 		d.modulate.a = 0.15
-	_show_end_screen(win)
+	_end_screen.show_result(win)
 
 
 # ------------------------------------------------------------------ меню паузы и сохранений
-
-## Кнопки паузы (спецификация GameFlow): продолжить / сохранить / в меню.
-func _build_pause_menu(root: Control) -> void:
-	pause_menu_box = VBoxContainer.new()
-	pause_menu_box.set_anchors_preset(Control.PRESET_CENTER)
-	pause_menu_box.offset_left = -150
-	pause_menu_box.offset_right = 150
-	pause_menu_box.offset_top = 30
-	pause_menu_box.add_theme_constant_override("separation", 12)
-	pause_menu_box.visible = false
-	root.add_child(pause_menu_box)
-
-	var continue_btn := _make_menu_button("ПРОДОЛЖИТЬ")
-	continue_btn.pressed.connect(_on_pause_continue)
-	pause_menu_box.add_child(continue_btn)
-
-	var save_btn := _make_menu_button("СОХРАНИТЬ")
-	save_btn.pressed.connect(_toggle_save_overlay)
-	pause_menu_box.add_child(save_btn)
-
-	var menu_btn := _make_menu_button("В ГЛАВНОЕ МЕНЮ")
-	menu_btn.pressed.connect(GameFlow.open_main_menu)
-	pause_menu_box.add_child(menu_btn)
-
-
-## Выбор слота сохранения поверх паузы: 5 кнопок с датой и наигранным временем.
-func _build_save_overlay(root: Control) -> void:
-	save_overlay_box = VBoxContainer.new()
-	save_overlay_box.set_anchors_preset(Control.PRESET_CENTER)
-	save_overlay_box.offset_left = -250
-	save_overlay_box.offset_right = 250
-	save_overlay_box.offset_top = -130
-	save_overlay_box.add_theme_constant_override("separation", 10)
-	save_overlay_box.visible = false
-	root.add_child(save_overlay_box)
-
-	var title := Label.new()
-	title.text = "СОХРАНИТЬ ИГРУ"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(title, 24, Color(1.0, 0.85, 0.4), 4)
-	save_overlay_box.add_child(title)
-
-	for i in SaveManager.MAX_SLOTS:
-		var slot_btn := _make_menu_button("Слот %d — пусто" % (i + 1))
-		slot_btn.pressed.connect(_on_save_slot_pressed.bind(i))
-		save_overlay_box.add_child(slot_btn)
-		save_slot_buttons.append(slot_btn)
-
-	var back := _make_menu_button("НАЗАД")
-	back.pressed.connect(_toggle_save_overlay)
-	save_overlay_box.add_child(back)
-
+# Само меню паузы и выбор слота живут в PauseMenuController (scripts/ui/controllers).
 
 func _on_pause_continue() -> void:
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
-
-
-func _toggle_save_overlay() -> void:
-	_save_overlay_open = not _save_overlay_open
-	save_overlay_box.visible = _save_overlay_open
-	pause_menu_box.visible = not _save_overlay_open
-	if _save_overlay_open:
-		_refresh_save_slots()
-
-
-func _refresh_save_slots() -> void:
-	var slots := SaveManager.get_slot_list()
-	for i in save_slot_buttons.size():
-		var meta: Dictionary = slots[i]
-		if meta["exists"]:
-			var dt := Time.get_datetime_string_from_unix_time(int(meta["timestamp_unix"]))
-			save_slot_buttons[i].text = "Слот %d — %s · %s" % [
-				i + 1, dt, _format_playtime(float(meta["playtime"])),
-			]
-		else:
-			save_slot_buttons[i].text = "Слот %d — пусто" % (i + 1)
-
-
-func _on_save_slot_pressed(slot: int) -> void:
-	var world := get_tree().current_scene
-	if world == null or not world.has_method("get_save_data"):
-		show_context_hint("Здесь сохранение недоступно", 2.0)
-		return
-	if SaveManager.save_slot(slot, world.call("get_save_data")):
-		show_context_hint("Сохранено в слот %d" % (slot + 1), 2.5)
-		_refresh_save_slots()
-	else:
-		show_context_hint("Не удалось сохранить", 2.0)
-
-
-func _make_menu_button(text: String) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.custom_minimum_size = Vector2(320, 48)
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_font_override("font", _pause_font())
-	btn.add_theme_color_override("font_color", FONT_MAIN)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.88, 0.5))
-	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.72, 0.22))
-	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.88, 0.5))
-	btn.add_theme_stylebox_override("normal", _pause_button_box(PAUSE_STEEL, PAUSE_EDGE, 1.0))
-	btn.add_theme_stylebox_override("hover", _pause_button_box(PAUSE_STEEL_HOVER, PAUSE_EDGE_HOVER, 2.0))
-	btn.add_theme_stylebox_override("pressed", _pause_button_box(PAUSE_STEEL_HOVER.darkened(0.15), PAUSE_EDGE_HOVER, 2.0))
-	btn.add_theme_stylebox_override("focus", _pause_button_box(Color(0, 0, 0, 0), PAUSE_EDGE_HOVER, 1.0))
-	return btn
-
-
-## Серифный шрифт паузы — тот же набор, что у меню (системные, без ассетов).
-func _pause_font() -> Font:
-	var font := SystemFont.new()
-	font.font_names = PAUSE_SERIF
-	return font
-
-
-## Кованая плашка кнопки: сталь + ледяная кромка, на наведении — золото.
-func _pause_button_box(fill: Color, edge: Color, edge_width: float) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(int(edge_width))
-	box.set_corner_radius_all(3)
-	box.content_margin_left = 18.0
-	box.content_margin_right = 18.0
-	box.content_margin_top = 10.0
-	box.content_margin_bottom = 10.0
-	box.shadow_color = Color(0, 0, 0, 0.45)
-	box.shadow_size = 6
-	return box
-
-
-func _format_playtime(seconds: float) -> String:
-	var minutes := int(seconds) / 60
-	if minutes >= 60:
-		return "%d ч %02d мин" % [minutes / 60, minutes % 60]
-	return "%d мин" % minutes
 
 
 ## Публичные монеты для сохранения/загрузки (счётчик живёт здесь).
@@ -996,103 +855,10 @@ func get_coins() -> int:
 
 
 # ------------------------------------------------------------------ конец игры (смерть/победа)
-
-## Общий экран конца игры: затемнение, заголовок и кнопки.
-## Победа: «Заново» + «В главное меню» (терять нечего — прогресс уже записан).
-## Смерть: «Загрузить последнее» (если есть сейвы) либо «Заново» (если сейвов
-## нет) + «В главное меню». Мир замирает после анимации затемнения — сначала
-## успевает проиграться падение/победный кадр. Повторный вызов невозможен:
-## гейт _end_screen_shown (плюс player.alive в take_damage).
-func _build_end_screen(root: Control) -> void:
-	_end_dim = ColorRect.new()
-	_end_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_end_dim.color = Color(0.0, 0.0, 0.0, 0.0)
-	_end_dim.visible = false
-	root.add_child(_end_dim)
-
-	_end_center = CenterContainer.new()
-	_end_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_end_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_center.visible = false
-	root.add_child(_end_center)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	_end_center.add_child(box)
-
-	# Плашка с заголовком и подсказкой — тот же язык, что у паузы и меню.
-	var plate := PanelContainer.new()
-	var plate_box := StyleBoxFlat.new()
-	plate_box.bg_color = PAUSE_PLATE
-	plate_box.border_color = PAUSE_EDGE
-	plate_box.set_border_width_all(2)
-	plate_box.set_corner_radius_all(6)
-	plate_box.shadow_color = Color(0, 0, 0, 0.55)
-	plate_box.shadow_size = 10
-	plate_box.content_margin_left = 48.0
-	plate_box.content_margin_right = 48.0
-	plate_box.content_margin_top = 24.0
-	plate_box.content_margin_bottom = 20.0
-	plate.add_theme_stylebox_override("panel", plate_box)
-	box.add_child(plate)
-
-	var plate_column := VBoxContainer.new()
-	plate_column.add_theme_constant_override("separation", 10)
-	plate.add_child(plate_column)
-
-	_end_title = Label.new()
-	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_title.add_theme_font_override("font", _pause_font())
-	_style_label(_end_title, 56, Color(0.85, 0.28, 0.24), 6)
-	plate_column.add_child(_end_title)
-
-	_end_hint = Label.new()
-	_end_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(_end_hint, 18, Color(0.79, 0.71, 0.55), 3)
-	plate_column.add_child(_end_hint)
-
-	_end_btn_load = _make_menu_button("ЗАГРУЗИТЬ ПОСЛЕДНЕЕ СОХРАНЕНИЕ")
-	_end_btn_load.pressed.connect(_on_end_load)
-	box.add_child(_end_btn_load)
-
-	_end_btn_restart = _make_menu_button("ЗАНОВО")
-	_end_btn_restart.pressed.connect(GameFlow.start_new_game)
-	box.add_child(_end_btn_restart)
-
-	_end_btn_menu = _make_menu_button("В ГЛАВНОЕ МЕНЮ")
-	_end_btn_menu.pressed.connect(GameFlow.open_main_menu)
-	box.add_child(_end_btn_menu)
+# Экран результата живёт в EndScreenPanel (scripts/ui/end_screen_panel.gd).
 
 
-func _show_end_screen(win: bool) -> void:
-	if _end_screen_shown:
-		return
-	_end_screen_shown = true
-	if win:
-		_end_title.text = "ДЕРЕВНЯ ЧИСТА"
-		_end_title.add_theme_color_override("font_color", Color(0.55, 0.9, 0.68))
-		_end_hint.text = "Все цели уничтожены."
-		_end_btn_load.visible = false
-		_end_btn_restart.visible = true
-	else:
-		_end_title.text = "ВЫ ПОГИБЛИ"
-		_end_title.add_theme_color_override("font_color", Color(0.9, 0.22, 0.18))
-		_end_hint.text = "Мир замер. Что дальше?"
-		var has_save: bool = SaveManager.has_any_save()
-		_end_btn_load.visible = has_save
-		_end_btn_restart.visible = not has_save
-	_end_dim.color = Color(0.0, 0.0, 0.0, 0.0)
-	_end_dim.visible = true
-	_end_center.visible = true
-	var tw := create_tween()
-	tw.tween_property(_end_dim, "color:a", 0.86, 0.5)
-	tw.tween_callback(func() -> void:
-		# Мир замирает: UI живёт на PROCESS_MODE_ALWAYS, кнопки работают.
-		get_tree().paused = true
-	)
+## Показан ли экран конца игры (публичный запрос для тестов и витрин).
+func is_end_screen_shown() -> bool:
+	return _end_screen.is_shown()
 
-
-func _on_end_load() -> void:
-	var slot: int = SaveManager.most_recent_slot()
-	if slot >= 0:
-		GameFlow.continue_game(slot)
