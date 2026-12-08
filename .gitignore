@@ -9,9 +9,23 @@ export_presets.cfg
 # Temporary files
 *.tmp
 *.log
+run_log.txt
+run_verbose.txt
+import_log.txt
 
 # Build output
 builds/
 
 # Local screenshot artifacts (documentation shots belong in docs/screenshots/)
 screenshots/
+
+# Local tooling / agent workspaces
+.kilo/
+.gigacode_vsc/
+.rmv/
+.mypy_cache/
+.tmp/
+
+# Locally installed engine builds and archives
+Godot/
+*.zip
