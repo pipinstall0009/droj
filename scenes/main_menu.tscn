@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackedScene>
+    <subclass name=":Control"">
+        <node_name>main_menu</node_name>
+    </subclass>
+</PackedScene>
