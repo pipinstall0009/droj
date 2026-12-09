@@ -187,6 +187,7 @@ func _build_ui() -> void:
 func _build_buttons() -> void:
 	var items: Array = [
 		{ "text": "НОВАЯ ИГРА", "rune": "Н", "action": _start_new_game },
+		{ "text": "ТЕСТОВОЕ ПОЛЕ", "rune": "П", "action": _start_test_field },
 		{ "text": _location_caption(), "rune": "Л", "action": _open_locations },
 		{ "text": "ЗАГРУЗИТЬ", "rune": "З", "action": _open_saves },
 		{ "text": "НАСТРОЙКИ", "rune": "С", "action": _open_settings },
@@ -366,6 +367,11 @@ func _has_autosave() -> bool:
 		return false
 	return bool(slots[GameFlow.AUTOSAVE_SLOT].get("exists", false))
 
+
+
+func _start_test_field() -> void:
+	GameFlow.selected_location = 2
+	GameFlow.start_new_game()
 
 func _show_toast(text: String) -> void:
 	_toast.text = text

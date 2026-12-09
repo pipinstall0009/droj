@@ -19,6 +19,8 @@ const MAIN_MENU_SCENE: String = "res://scenes/ui/main_menu.tscn"
 
 ## Локации, доступные из главного меню. Порядок = порядок переключения
 ## кнопкой «ЛОКАЦИЯ»; первая — та, что запускается по умолчанию.
+const TEST_FIELD_SCENE: String = "res://scenes/locations/test_field_location.tscn"
+
 const LOCATIONS: Array[Dictionary] = [
 	{
 		"scene": WORLD_SCENE,
@@ -29,6 +31,11 @@ const LOCATIONS: Array[Dictionary] = [
 		"scene": LEGACY_SCENE,
 		"title": "ДЕРЕВНЯ",
 		"subtitle": "старая сцена · 8 роботов",
+	},
+	{
+		"scene": TEST_FIELD_SCENE,
+		"title": "ТЕСТОВОЕ ПОЛЕ",
+		"subtitle": "процедурная локация · погода · время суток · зоны",
 	},
 ]
 ## Выбранная в меню локация (индекс в LOCATIONS). Живёт в автолоаде,
