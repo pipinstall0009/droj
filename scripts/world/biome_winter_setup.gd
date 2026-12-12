@@ -19,10 +19,6 @@ const ZoneLandmarks := preload("res://scripts/world/landmark_zone_placement.gd")
 const WorldBuilder := preload("res://scripts/world/world_construction_builder.gd")
 const ZoneSpawner := preload("res://scripts/world/actor_scene_spawner.gd")
 const ActorSpawner := preload("res://scripts/spawning/actor_spawner.gd")
-const UIDirectorScript := preload("res://scripts/ui_director_controller.gd")
-const ReferenceHudScript := preload("res://scripts/ui/reference_hud.gd")
-## Новый HUD «тихий лёд»: сцена с HUDManager (панели, иней, компас, промпт).
-const HudScene := preload("res://ui/scenes/hud_root.tscn")
 const MeshMerger := preload("res://scripts/world/props/mesh_merger_utils.gd")
 
 const WORLD_SIZE: float = 500.0
@@ -51,13 +47,18 @@ var _spawner: ZoneSpawner = null
 var _actor_spawner: ActorSpawner = null
 var _actors: Node3D = null
 var _enemies: Array[Enemy] = []
-var _ui: UIDirector = null
 var _player: AdvancedPlayerController = null
+var _coins: int = 0
 var _streamer: Node3D = null
 var _snow: GPUParticles3D = null
 var _flicker: Node3D = null
 var _stats_label: Label = null
 var _stats_timer: float = 0.0
+## Игровые системы (порт из legacy-оркестратора): лут, звук, пост-FX, камера.
+var _loot: LootSystem = null
+var _audio: Audio3DManager = null
+var _post_fx: PostProcessingFX = null
+var _camera: AdvancedCamera3D = null
 
 
 func _ready() -> void:
@@ -111,6 +112,7 @@ func _ready() -> void:
 		spawn_pos.z
 	)
 	add_child(_player)
+	_setup_gameplay_systems()
 
 	_flicker = FireFlicker.new()
 	_flicker.name = "FireFlicker"
@@ -129,6 +131,12 @@ func _ready() -> void:
 	_streamer.tick_now()
 	if not load_data.is_empty():
 		_player.hp = float(load_data.get("player_hp", _player.hp))
+
+	# Монеты: подписываемся на шину, чтобы _coins был актуален для сохранения.
+	if EventBus != null:
+		EventBus.player_coins_changed.connect(func(amount: int) -> void:
+			_coins = amount
+		)
 		EventBus.player_hp_changed.emit(_player.hp, _player.MAX_HP)
 
 	_snow = Snowfall.new()
@@ -163,8 +171,9 @@ func _apply_loaded_progress(load_data: Dictionary) -> void:
 				removed += 1
 		_enemies = _enemies.slice(removed) as Array[Enemy]
 		EventBus.target_progress_changed.emit(cleared, TargetManager.total_targets)
-	if _ui != null:
-		_ui.set_coins(int(load_data.get("coins", 0)))
+	# Монеты применяются через шину: HUD сам подписан на player_coins_changed.
+	_coins = int(load_data.get("coins", 0))
+	EventBus.player_coins_changed.emit(_coins)
 
 
 ## Сид мира: --world-seed=N в аргументах после "--", иначе @export world_seed.
@@ -216,41 +225,22 @@ func _build_village() -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## HUD единого мира: два слоя.
-##   UIDirector — логика (смерть/победа/пауза/тосты), его старый HUD скрываем;
-##   HUDManager — визуал «тихий лёд» (кольцо тепла, компас, панели, иней).
+## HUD единого мира: один корень на всю игру, создаётся через HUDManager.
+## Мир не настраивает виджеты напрямую — только эмитит события в EventBus.
 func _build_ui() -> void:
-	_ui = UIDirectorScript.new()
-	_ui.name = "UI"
-	add_child(_ui)
-	_hide_legacy_hud()
-
-	var hud := ReferenceHudScript.new()
-	hud.name = "ReferenceHUD"
-	add_child(hud)
+	# HUDManager ставится один раз и переживает смену сцены.
+	# add_child откладываем, чтобы не ловить "Parent node is busy" в _ready.
+	call_deferred("_install_hud_root")
 
 
-## Убираем старые виджеты UIDirector (HP слева сверху, подсказки, монеты),
-## оставляя его панель цели и экраны смерти/победы/паузы.
-func _hide_legacy_hud() -> void:
-	for widget in [_ui.player_hp_bar, _ui.hp_lag_bar, _ui.player_hp_label,
-			_ui.hint_label, _ui.coins_label, _ui.dots_box, _ui.blood_vignette,
-			_ui.controls_box, _ui.target_panel, _ui.rhythm_label, _ui.blade_rect,
-			_ui.blade_rect.get_parent(), _ui.context_toast]:
-		if widget is CanvasItem:
-			(widget as CanvasItem).visible = false
-	# Тексты старых виджетов чистим: UIDirector может показать их снова, а поверх
-	# их места (слоты, здоровье) рисует новый HUD.
-	_ui.hint_label.text = ""
-	_ui.coins_label.text = ""
-	_ui.player_hp_label.text = ""
+func _install_hud_root() -> void:
+	# ЕДИНСТВЕННЫЙ вызов для инициализации HUD во всем проекте.
+	HUDManager.install(get_tree().root)
 
 
 ## 12 целей-врагов по зонам. Цель уровня — все 12 убиты.
 func _spawn_enemies() -> void:
-	TargetManager.cleared_targets = 0
-	TargetManager.total_targets = TOTAL_TARGETS
-	TargetManager.set("_is_level_completed", false)
+	TargetManager.reset(TOTAL_TARGETS)
 
 	_actors = Node3D.new()
 	_actors.name = "Actors"
@@ -274,12 +264,57 @@ func _spawn_enemies() -> void:
 		_enemies.size(), ZoneSpawner.PLAN.size()])
 
 
-## Все 12 целей зачищены — экран победы показывает UIDirector по сигналу шины.
+## Инициализация игровых систем: лут, звук, пост-FX, камера (порт из legacy-оркестратора).
+func _setup_gameplay_systems() -> void:
+	# Аудио.
+	_audio = Audio3DManager.new()
+	_audio.name = "Audio3DManager"
+	add_child(_audio)
+	_audio.load_audio_assets()
+
+	# Лут (сам найдёт игрока через PlayerQuery в _ready).
+	_loot = LootSystem.new()
+	_loot.name = "LootSystem"
+	add_child(_loot)
+
+	# Постобработка.
+	_post_fx = PostProcessingFX.new()
+	_post_fx.name = "PostProcessingFX"
+	add_child(_post_fx)
+
+	# Ссылка на камеру игрока для тряски.
+	_camera = _player.get_node_or_null("CameraRig/Camera3D") as AdvancedCamera3D
+	if is_instance_valid(EventBus):
+		EventBus.camera_impulse_requested.connect(_on_camera_impulse)
+
+
+## Camera Juicing: тряска камеры + пост-FX при ударе/смерти врага.
+func _on_camera_impulse(_dir: Vector3, strength: float) -> void:
+	if is_instance_valid(_camera):
+		_camera.apply_impulse_shake(strength * 2.0)
+	if is_instance_valid(_post_fx):
+		_post_fx.apply_game_effects()
+
+
+## Все 12 целей зачищены — экран победы показывает HUDRoot по сигналу шины.
 func _on_all_targets_cleared() -> void:
 	GameStateManager.change_state(GameStateManager.GameState.GAME_OVER)
 
 
 func _on_enemy_died(enemy: Enemy) -> void:
+	# Спавнить лут (40% шанс зелья, иначе монета).
+	if is_instance_valid(_loot):
+		var loot_type := LootSystem.LootType.HEALTH_POTION if randf() < 0.4 else LootSystem.LootType.COIN
+		_loot.spawn_loot(enemy.global_position, loot_type, 1)
+
+	# Звук смерти врага.
+	if is_instance_valid(_audio):
+		_audio.play_enemy_death(enemy.global_position)
+
+	# Тряска камеры + пост-FX.
+	if is_instance_valid(EventBus):
+		EventBus.camera_impulse_requested.emit(Vector3.ZERO, 0.5)
+
 	TargetManager.register_target_destruction(enemy)
 	_enemies.erase(enemy)
 
@@ -331,7 +366,7 @@ func get_save_data() -> Dictionary:
 		"playtime": GameFlow.playtime,
 		"player_hp": _player.hp,
 		"player_pos": _player.global_position,
-		"coins": _ui.get_coins() if _ui != null else 0,
+		"coins": _coins,
 		"cleared_targets": TargetManager.cleared_targets,
 		"total_targets": TargetManager.total_targets,
 		"world_state": {},

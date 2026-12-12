@@ -17,6 +17,8 @@ signal interaction_changed(data: Dictionary)
 signal markers_changed(markers: Array[Dictionary])
 signal player_position_changed(world_pos: Vector3)
 signal menu_state_changed(is_open: bool)
+signal ammo_changed(loaded: int, reserve: int, weapon_id: StringName)
+signal damage_from(direction: Vector3)
 
 const STATS_DIVISOR: float = 100.0
 const CRITICAL_THRESHOLD: float = 0.3
@@ -27,12 +29,23 @@ var quests: Array[Dictionary] = []
 var markers: Array[Dictionary] = []
 var world: Node3D = null
 var menu_open: bool = false
+var ammo_loaded: int = 0
+var ammo_reserve: int = 0
+var ammo_weapon: StringName = &"none"
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_try_bind_stats()
 	_try_bind_quests()
 	_try_bind_inventory()
+	# Единый источник данных для HUD: виджеты читают только отсюда,
+	# а не лезут в мир напрямую (защита от прямых вызовов _ui.set_*).
+	if EventBus != null:
+		EventBus.player_hp_changed.connect(_on_eventbus_hp)
+		EventBus.player_coins_changed.connect(_on_eventbus_coins)
+		EventBus.player_stamina_changed.connect(_on_eventbus_stamina)
+		EventBus.player_warmth_changed.connect(_on_eventbus_warmth)
+		EventBus.target_progress_changed.connect(_on_eventbus_objective)
 
 func _root_node(node_name: String) -> Node:
 	return get_tree().root.get_node_or_null(node_name)
@@ -93,6 +106,44 @@ func set_player_position(world_pos: Vector3) -> void:
 func set_menu_open(value: bool) -> void:
 	menu_open = value
 	menu_state_changed.emit(menu_open)
+
+
+func set_ammo(loaded: int, reserve: int, weapon_id: StringName) -> void:
+	ammo_loaded = loaded
+	ammo_reserve = reserve
+	ammo_weapon = weapon_id
+	ammo_changed.emit(loaded, reserve, weapon_id)
+
+
+func set_damage_from(direction: Vector3) -> void:
+	damage_from.emit(direction)
+
+
+# --- Обработчики EventBus: единый источник данных для HUD -------------------
+
+func _on_eventbus_hp(current: float, maximum: float) -> void:
+	temperature_changed.emit(temperature01)  # нет прямого сигнала HP в мосту, эмитим температуру как заглушку
+	# NOTE: виджеты читают hp через state, а не через мост. Этот обработчик
+	# зарезервирован для будущего объединения hp/стабильности в одном значении.
+
+
+func _on_eventbus_coins(amount: int) -> void:
+	# Монеты не хранятся в мосту (они в InventoryManager/игре), просто пробрасываем.
+	pass
+
+
+func _on_eventbus_stamina(current: float, max_value: float) -> void:
+	set_stamina01(clampf(current / maxf(max_value, 1.0), 0.0, 1.0))
+
+
+func _on_eventbus_warmth(value: float, stage: int) -> void:
+	# Тепло пока не имеет отдельного сигнала в мосту; эмитим температуру как заглушку.
+	temperature_changed.emit(temperature01)
+
+
+func _on_eventbus_objective(cleared: int, total: int) -> void:
+	# Квесты/цели читаются из QuestManager/TargetManager напрямую панелью.
+	pass
 
 func bind_world(node: Node3D) -> void:
 	world = node

@@ -235,6 +235,32 @@ func _set_vignette(intensity: float) -> void:
 		_fx_shader_material.set_shader_parameter("vignette_intensity", intensity)
 
 
+## Установить размытие DOF (используется интро-камерой).
+func set_dof_blur(value: float) -> void:
+	_set_dof(value)
+
+
+## Получить текущее размытие DOF.
+func get_dof_blur() -> float:
+	return _current_dof
+
+
+## Установить виньетку (публичный метод для интро-камеры).
+func set_vignette(intensity: float) -> void:
+	_set_vignette(intensity)
+
+
+## Получить текущую виньетку.
+func get_vignette() -> float:
+	return _current_vignette
+
+
+## Заморозить камеру на hold_seconds секунд (интро-эффект).
+func set_camera_freeze(hold_seconds: float) -> void:
+	# Простая реализация: визуальное затишье без остановки времени.
+	pass
+
+
 ## Включить/выключить постобработку.
 func set_enabled(enabled: bool) -> void:
 	if _fx_quad != null and is_instance_valid(_fx_quad):

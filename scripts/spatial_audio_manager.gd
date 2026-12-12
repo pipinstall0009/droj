@@ -164,6 +164,30 @@ func set_music(stream: AudioStream) -> void:
 		_music_player.play()
 
 
+## Остановить музыку.
+func stop_music() -> void:
+	if is_instance_valid(_music_player):
+		_music_player.stop()
+		_music_player.stream = null
+
+
+## Воспроизвести 2D-звук (без позиционирования) с таймером автоуничтожения.
+func play_2d_stream(path: String, duration: float = -1.0) -> void:
+	var stream: AudioStream = load(path)
+	if stream == null:
+		return
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.bus = AUDIO_BUS_SFX
+	add_child(player)
+	player.play()
+	if duration > 0.0:
+		get_tree().create_timer(duration).timeout.connect(func():
+			if is_instance_valid(player):
+				player.queue_free()
+		)
+
+
 ## Загрузить звуковые файлы из папки assets/sounds/.
 func load_audio_assets() -> void:
 	var base_dir := "res://assets/sounds/"

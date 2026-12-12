@@ -7,7 +7,8 @@ extends Node
 ##   ... -- --scene=res://scenes/dev/end_preview.tscn --end=death
 ## ============================================================================
 
-const UIDirectorScript := preload("res://scripts/ui_director_controller.gd")
+const DeathScreenScript := preload("res://ui/screens/death_screen.gd")
+const VictoryScreenScript := preload("res://ui/screens/victory_screen.gd")
 
 const BACKDROP := Color(0.05, 0.08, 0.12)
 
@@ -26,17 +27,15 @@ func _ready() -> void:
 	bg.color = BACKDROP
 	add_child(bg)
 
-	var ui := UIDirectorScript.new()
-	ui.name = "UI"
-	add_child(ui)
+	# Показываем новый экран смерти/победы через единую систему HUDRoot.
+	var screen: CanvasLayer
+	if win:
+		screen = VictoryScreenScript.new()
+		screen.name = "VictoryScreen"
+	else:
+		screen = DeathScreenScript.new()
+		screen.name = "DeathScreen"
+	add_child(screen)
 
 	await get_tree().process_frame
-	# Легаси-виджеты в игре скрывает winter_biome._hide_legacy_hud().
-	for widget in [ui.player_hp_bar, ui.hp_lag_bar, ui.player_hp_label,
-			ui.hint_label, ui.coins_label, ui.dots_box, ui.blood_vignette,
-			ui.controls_box, ui.target_panel, ui.rhythm_label, ui.blade_rect,
-			ui.blade_rect.get_parent(), ui.context_toast]:
-		if widget is CanvasItem:
-			(widget as CanvasItem).visible = false
-
-	ui.game_over(win, 0, 0)
+	screen.show_screen()

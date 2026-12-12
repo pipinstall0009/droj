@@ -9,7 +9,6 @@ const TOTAL_ENEMIES := 8
 
 @onready var world_node: Node3D = $World
 @onready var actors_node: Node3D = $Actors
-@onready var ui: UIDirector = $UI
 @onready var world_builder: WorldBuilder = $WorldBuilder
 @onready var actor_spawner: ActorSpawner = $ActorSpawner
 
@@ -60,7 +59,7 @@ func _ready() -> void:
 	# Менеджер целей уровня (Decoupling): единственный источник истины по прогрессу.
 	# TargetManager — автолоад, не создаём заново.
 	target_manager = TargetManager
-	target_manager.total_targets = TOTAL_ENEMIES
+	target_manager.reset(TOTAL_ENEMIES)
 
 	# Передача зависимостей подсистемам: мир строит WorldBuilder, актёров — ActorSpawner.
 	world_builder.initialize(self, world_node)
@@ -81,9 +80,6 @@ func _ready() -> void:
 	# 3D-системы — ПОСЛЕ спавна игрока (нужна ссылка на player).
 	_setup_3d_systems()
 
-	ui.set_score(0, TOTAL_ENEMIES)
-	ui.reset_rhythm()
-	ui.set_hint("Зачисти деревню от роботов. WASD — ходить · ЛКМ — удар · Space/ПКМ — рывок")
 	_connect_signals()
 
 	# Диагностический авто-тест смерти (ТОЛЬКО по флагу --auto-die-test):
@@ -98,7 +94,7 @@ func _ready() -> void:
 
 	# Твин-стик слашер: игра сразу стартует в GAMEPLAY.
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
-	ui.show_context_hint("Зачисти деревню: 8 роботов. ЛКМ — бить, Space/ПКМ — рывок.", 4.0)
+	# LEGACY: ui.show_context_hint(...) — через InteractionPrompt/EventBus.
 
 	# Уровень подписывается на шину для триггера финала и Camera Juicing.
 	if is_instance_valid(EventBus):
@@ -135,8 +131,6 @@ func _apply_restore(data: Dictionary) -> void:
 		player.position = data.get("player_pos", player.global_position)
 		player.hp = float(data.get("player_hp", player.MAX_HP))
 		EventBus.player_hp_changed.emit(player.hp, player.MAX_HP)
-	if is_instance_valid(ui):
-		ui.set_coins(int(data.get("coins", 0)))
 
 
 ## Снимок игры для SaveManager (кнопка «Сохранить» в паузе).
@@ -147,7 +141,7 @@ func get_save_data() -> Dictionary:
 		"playtime": GameFlow.playtime,
 		"player_hp": player.hp,
 		"player_pos": player.global_position,
-		"coins": ui.get_coins(),
+		"coins": InventoryManager.count_of(&"coin") * 10,
 		# Дельты мира относительно генерации (формат v2): прогресс зачистки.
 		# На загрузке НЕ применяется — враги респавнятся по сиду; поле — задел
 		# под разрушаемые объекты (removed/opened списки).
@@ -188,12 +182,10 @@ func _setup_3d_systems() -> void:
 	loot_manager.name = "LootSystem"
 	add_child(loot_manager)
 	
-	# Миникарта.
+	# Миникарта — теперь часть HUDManager (ui/hud/hud_overall_manager.gd).
+	# LEGACY: ui.add_child(minimap) — убрано, HUD через HUDManager.
 	minimap = MinimapRadar.new()
 	minimap.name = "MinimapRadar"
-	# Добавить в UI CanvasLayer.
-	if is_instance_valid(ui):
-		ui.add_child(minimap)
 	
 	# Постобработка.
 	post_fx = PostProcessingFX.new()
@@ -233,7 +225,6 @@ func _spawn_player() -> void:
 	player = actor_spawner.spawn_player()
 	# Прямая ссылка на автономную камеру внутри CameraRig игрока.
 	camera_ref = player.get_node("CameraRig/Camera3D") as AdvancedCamera3D
-	ui.set_player_hp(player.hp, player.MAX_HP)
 
 
 func _spawn_enemies() -> void:
@@ -291,7 +282,7 @@ func _on_dash_started(_direction: Vector3) -> void:
 	# Toast-подсказка при первом рывке за сцену.
 	if not _toast_flags["dash"]:
 		_toast_flags["dash"] = true
-		ui.show_context_hint("Рывок: I-Frames! Проходишь сквозь атаки роботов.")
+		# LEGACY: ui.show_context_hint(...) — через InteractionPrompt/EventBus.
 
 
 func _on_player_died() -> void:
@@ -403,3 +394,4 @@ func _spawn_perf_overlay() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart"):
 		get_tree().reload_current_scene()
+

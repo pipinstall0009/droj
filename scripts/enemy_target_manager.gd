@@ -33,6 +33,16 @@ func _ready() -> void:
 
 
 ## Публичный метод, вызываемый объектами при их уничтожении/зачистке.
+## Сброс прогресса зачистки (используется при смене локации / «Новой игре»).
+func reset(total: int) -> void:
+	total_targets = maxi(total, 1)
+	cleared_targets = 0
+	_is_level_completed = false
+	progress_changed.emit(cleared_targets, total_targets)
+	if is_instance_valid(EventBus):
+		EventBus.target_progress_changed.emit(cleared_targets, total_targets)
+
+
 func register_target_destruction(target_node: Node3D) -> void:
 	# Паттерн Defensive Programming: проверяем валидность пришедшего узла.
 	if not is_instance_valid(target_node):

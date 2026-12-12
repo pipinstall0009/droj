@@ -1,28 +1,18 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<PackedScene>
-    <subclass name=":Node3D">
-        <node_name>world</node_name>
-        <children>
-            <Node3D>
-                <name>Environment</name>
-                <position>0, 0, 0</position>
-                <rotation>0, 0, 0</rotation>
-                <scale>1, 1, 1</scale>
-                <children>
-                    <Node3D>
-                        <name>GameplaySystems</name>
-                        <script>
-                            ExtResource("scripts/gameplay_systems.gd")
-                        </script>
-                    </Node3D>
-                </children>
-            </Node3D>
-            <Node3D>
-                <name>Actors</name>
-            </Node3D>
-            <Node3D>
-                <name>UI</name>
-            </Node3D>
-        </children>
-    </subclass>
-</PackedScene>
+[gd_scene format=3 uid="uid://eax8f2k"]
+
+[ext_resource type="Script" uid="uid://d3ryf6bjox70r" path="res://scripts/game_world_orchestrator.gd" id="1_world"]
+[ext_resource type="Script" uid="uid://bqnus620f6dxy" path="res://scripts/world/world_construction_builder.gd" id="3_world_builder"]
+[ext_resource type="Script" uid="uid://bxx5n0xhjkb5p" path="res://scripts/spawning/actor_spawner.gd" id="4_actor_spawner"]
+
+[node name="World3D" type="Node3D" unique_id=1479626920]
+script = ExtResource("1_world")
+
+[node name="World" type="Node3D" parent="." unique_id=377112174]
+
+[node name="Actors" type="Node3D" parent="." unique_id=1829505665]
+
+[node name="WorldBuilder" type="Node" parent="." unique_id=458495512]
+script = ExtResource("3_world_builder")
+
+[node name="ActorSpawner" type="Node" parent="." unique_id=1769011690]
+script = ExtResource("4_actor_spawner")

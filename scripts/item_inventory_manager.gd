@@ -30,6 +30,7 @@ const ITEM_CATALOG: Dictionary[StringName, Dictionary] = {
 	&"wood": {"name": "Древесина", "weight": 1.2, "max_stack": 20, "icon": "res://assets/icons/wood.svg"},
 	&"cloth": {"name": "Ткань", "weight": 0.3, "max_stack": 20, "icon": "res://assets/icons/cloth.svg"},
 	&"torch": {"name": "Факел", "weight": 0.8, "max_stack": 5, "icon": "res://assets/icons/torch.svg"},
+	&"rifle_ammo": {"name": "Патроны для винтовки", "weight": 0.05, "max_stack": 50, "icon": "res://assets/icons/torch.svg"},
 }
 
 var slot_count: int = DEFAULT_SLOT_COUNT

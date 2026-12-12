@@ -17,6 +17,9 @@ extends Node
 ## Изменение HP игрока.
 signal player_hp_changed(current: float, max_value: float)
 
+## Игрок появился в сцене.
+signal player_spawned(player: Node3D)
+
 ## Гибель игрока (реактивный GAME_OVER без жёстких ссылок).
 signal player_died
 
@@ -53,6 +56,46 @@ signal target_progress_changed(cleared: int, total: int)
 
 ## Полная зачистка локации (условие победы).
 signal level_completed
+
+
+# --- СИГНАЛЫ HUD / ГЕЙМПЛЕЙНЫХ ПОКАЗАТЕЛЕЙ
+## Изменение стамины игрока.
+signal player_stamina_changed(current: float, max_value: float)
+
+## Тепло/холод игрока (кольцо тепла).
+signal player_warmth_changed(value: float, stage: int)
+
+## Изменение патронов текущего оружия.
+signal player_ammo_changed(loaded: int, reserve: int, weapon_id: StringName)
+
+## Направление полученного урона (для компаса урона).
+signal player_damaged_from(direction: Vector3)
+
+## Показать подсказку взаимодействия.
+signal interaction_prompt_shown(text: String, key_action: StringName)
+
+## Скрыть подсказку взаимодействия.
+signal interaction_prompt_hidden
+
+## Тост (лут, квест, сохранение).
+signal toast_requested(text: String, kind: StringName)
+
+# --- СИГНАЛЫ УПРАВЛЕНИЯ СОСТОЯНИЕМ ИГРЫ (для HUDRoot) ---
+## Запрос на перезапуск текущей локации (из экрана смерти).
+signal request_respawn
+
+## Запрос на возврат в главное меню (из любого экрана).
+signal request_quit_to_menu
+
+## Запрос на открытие настроек поверх паузы.
+signal request_open_settings
+
+# --- СИГНАЛЫ БОССОВ ---
+## Начало встречи с боссом. Аргументы: имя босса и его максимальное HP.
+signal boss_encounter_started(boss_name: String, max_hp: float)
+
+## Окончание встречи с боссом (смерть или уход из арены).
+signal boss_encounter_ended
 
 
 func _ready() -> void:

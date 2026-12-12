@@ -70,6 +70,8 @@ func start_new_game() -> void:
 	playtime = 0.0
 	current_slot = -1
 	_autosave_timer = 0.0
+	InventoryManager.clear()
+	QuestManager.reset_to_defaults()
 	_enter_world(current_location()["scene"])
 
 

@@ -58,6 +58,14 @@ var volume_sfx: float = 85.0
 var keybinds: Dictionary = {}     # action -> physical_keycode (int)
 ## Пресет качества мира: "low" | "medium" | "high".
 var quality: String = "medium"
+## Accessibility (XAG 117): переключатель тряски камеры для фоточувствительности.
+var camera_shake_enabled: bool = true
+## Доступность HUD (XAG 117): масштаб, прозрачность, reduced motion, субтитры.
+var hud_scale: float = 1.0          # 0.8 … 1.5
+var hud_opacity: float = 1.0        # 0.4 … 1.0
+var reduce_motion: bool = false     # выключает дрожь/пульсацию HUD
+var subtitle_size: int = 20         # 16 … 32
+var colorblind_mode: String = "off" # off | deuter | prot | trit
 
 
 func _ready() -> void:
@@ -93,6 +101,44 @@ func set_volume(bus: String, percent: float) -> void:
 		_:
 			return
 	apply_volumes()
+	save_settings()
+	settings_applied.emit()
+
+
+## Accessibility (XAG 117): включить/выключить тряску камеры.
+func set_camera_shake(enabled: bool) -> void:
+	camera_shake_enabled = enabled
+	save_settings()
+	settings_applied.emit()
+
+
+## Доступность HUD (XAG 117): масштаб, прозрачность, reduced motion, субтитры.
+func set_hud_scale(value: float) -> void:
+	hud_scale = clampf(value, 0.5, 2.0)
+	save_settings()
+	settings_applied.emit()
+
+
+func set_hud_opacity(value: float) -> void:
+	hud_opacity = clampf(value, 0.2, 1.0)
+	save_settings()
+	settings_applied.emit()
+
+
+func set_reduce_motion(value: bool) -> void:
+	reduce_motion = value
+	save_settings()
+	settings_applied.emit()
+
+
+func set_subtitle_size(value: int) -> void:
+	subtitle_size = clampi(value, 12, 48)
+	save_settings()
+	settings_applied.emit()
+
+
+func set_colorblind_mode(mode: String) -> void:
+	colorblind_mode = mode
 	save_settings()
 	settings_applied.emit()
 
@@ -183,6 +229,12 @@ func reset_to_defaults() -> void:
 	volume_master = 80.0
 	volume_music = 70.0
 	volume_sfx = 85.0
+	camera_shake_enabled = true
+	hud_scale = 1.0
+	hud_opacity = 1.0
+	reduce_motion = false
+	subtitle_size = 20
+	colorblind_mode = "off"
 	keybinds = {}
 	# Возвращаем раскладку из проекта (InputMap на старте уже изменён).
 	InputMap.load_from_project_settings()
@@ -261,6 +313,12 @@ func save_settings() -> void:
 	config.set_value("audio", "music", volume_music)
 	config.set_value("audio", "sfx", volume_sfx)
 	config.set_value("controls", "keybinds", keybinds)
+	config.set_value("accessibility", "camera_shake", camera_shake_enabled)
+	config.set_value("accessibility", "hud_scale", hud_scale)
+	config.set_value("accessibility", "hud_opacity", hud_opacity)
+	config.set_value("accessibility", "reduce_motion", reduce_motion)
+	config.set_value("accessibility", "subtitle_size", subtitle_size)
+	config.set_value("accessibility", "colorblind_mode", colorblind_mode)
 	config.save(SETTINGS_PATH)
 
 
@@ -276,6 +334,12 @@ func load_settings() -> void:
 	volume_master = clampf(float(config.get_value("audio", "master", 80.0)), 0.0, 100.0)
 	volume_music = clampf(float(config.get_value("audio", "music", 70.0)), 0.0, 100.0)
 	volume_sfx = clampf(float(config.get_value("audio", "sfx", 85.0)), 0.0, 100.0)
+	camera_shake_enabled = bool(config.get_value("accessibility", "camera_shake", true))
+	hud_scale = clampf(float(config.get_value("accessibility", "hud_scale", 1.0)), 0.5, 2.0)
+	hud_opacity = clampf(float(config.get_value("accessibility", "hud_opacity", 1.0)), 0.2, 1.0)
+	reduce_motion = bool(config.get_value("accessibility", "reduce_motion", false))
+	subtitle_size = clampi(int(config.get_value("accessibility", "subtitle_size", 20)), 12, 48)
+	colorblind_mode = str(config.get_value("accessibility", "colorblind_mode", "off"))
 	var binds: Variant = config.get_value("controls", "keybinds", {})
 	if binds is Dictionary:
 		keybinds = binds
