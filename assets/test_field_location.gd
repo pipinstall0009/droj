@@ -12,6 +12,20 @@ extends Node3D
 ## физически-вдохновлённым небом с облаками и звёздами, каустикой воды и постобработкой.
 ## ============================================================================
 
+# --- Подключение вынесенных модулей (каждая функция интегрирована отдельно) ---
+const FieldMath := preload("res://scripts/common/field_math.gd")
+const FieldEnums := preload("res://scripts/common/field_enums.gd")
+const FieldWorldData := preload("res://scripts/world/field_world_data.gd")
+const ProceduralTextureFactory := preload("res://scripts/world/procedural_texture_factory.gd")
+const ProceduralShaderLibrary := preload("res://scripts/world/procedural_shader_library.gd")
+const ProceduralMeshBuilder := preload("res://scripts/world/procedural_mesh_builder.gd")
+const FieldWorldBuilder := preload("res://scripts/world/field_world_builder.gd")
+const AtmosphereWeatherController := preload("res://scripts/world/atmosphere_weather_controller.gd")
+const ProceduralAudioEngine := preload("res://scripts/world/procedural_audio_engine.gd")
+const FieldPlayerController := preload("res://scripts/player/field_player_controller.gd")
+const FieldDebugHUD := preload("res://scripts/ui/hud/field_debug_hud.gd")
+const FieldSelfTestSuite := preload("res://scripts/debug/field_self_test_suite.gd")
+
 # ----------------------------------------------------------------------------
 # СИГНАЛЫ
 # ----------------------------------------------------------------------------
@@ -4206,8 +4220,17 @@ class FieldSelfTestSuite:
 
 func _ready() -> void:
 	_initialize_location()
+	# Регистрация в глобальном API (если подключён через [autoload]).
+	if TestFieldAPI != null:
+		TestFieldAPI.register_location(self)
 	if run_self_test_on_ready:
 		run_diagnostics()
+
+
+func _exit_tree() -> void:
+	# Отмена регистрации при удалении сцены (защита от висячих ссылок).
+	if TestFieldAPI != null:
+		TestFieldAPI.unregister_location()
 
 
 func _initialize_location() -> void:
@@ -4765,6 +4788,36 @@ func get_location_stats_dictionary() -> Dictionary:
 		"weather": get_weather_display_name(_atmosphere.current_weather),
 		"time_hour": _atmosphere.time_hour,
 	}
+
+
+## Текущий час суток (0-24).
+func get_time_hour() -> float:
+	return _atmosphere.time_hour
+
+
+## Текущая погода (WeatherType).
+func get_current_weather() -> int:
+	return _atmosphere.current_weather
+
+
+## Текущая зона (ZoneType).
+func get_current_zone() -> int:
+	return _current_zone
+
+
+## Текущая поверхность (SurfaceMaterialType).
+func get_current_surface() -> int:
+	return _current_surface
+
+
+## Включить/выключить цикл времени суток.
+func set_day_night_cycle(enabled: bool) -> void:
+	_atmosphere.cycle_enabled = enabled
+
+
+## Установить скорость цикла времени (часов в секунду).
+func set_day_cycle_speed(hours_per_sec: float) -> void:
+	_atmosphere.cycle_speed = hours_per_sec
 
 
 static func get_zone_display_name(z: int) -> String:

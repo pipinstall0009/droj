@@ -32,6 +32,7 @@ UIScaleManager="*res://ui/design/ui_layout_scale_manager.gd"
 IconLibrary="*res://ui/design/ui_icon_library.gd"
 HUDDataBridge="*res://ui/hud/hud_player_data_bridge.gd"
 MCPRuntimeProbe="*uid://bsg12huaf1u5i"
+TestFieldAPI="*res://scripts/autoload/test_field_integration.gd"
 
 [debug]
 

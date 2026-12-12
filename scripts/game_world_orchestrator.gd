@@ -50,6 +50,11 @@ var _explosion_process_material: ParticleProcessMaterial
 @export var debug_mode: bool = true
 var is_world_ready: bool = false
 
+## Включить процедурную тестовую локацию «Поле» как часть этого мира.
+@export var enable_procedural_field: bool = false
+## Ссылка на инстанс TestFieldLocation (заполняется при включении).
+var test_field_location: TestFieldLocation = null
+
 
 func _ready() -> void:
 	add_to_group("main")
@@ -87,6 +92,8 @@ func _ready() -> void:
 	
 	# 3D-системы — ПОСЛЕ спавна игрока (нужна ссылка на player).
 	_setup_3d_systems()
+
+	_setup_test_field_location()
 
 	_connect_signals()
 
@@ -409,6 +416,18 @@ func _spawn_perf_overlay() -> void:
 	var overlay_packed := preload("res://scenes/debug/perf_overlay.tscn")
 	var overlay := overlay_packed.instantiate()
 	add_child(overlay)
+
+
+## Инстансирует сцену процедурной локации «Поле» и добавляет в мир.
+#   Автоматически регистрируется в TestFieldAPI через _ready сцены.
+func _setup_test_field_location() -> void:
+	if not enable_procedural_field:
+		return
+	var packed := preload("res://scenes/locations/test_field_location.tscn")
+	var instance := packed.instantiate()
+	test_field_location = instance
+	add_child(instance)
+	print("[GameWorld] TestFieldLocation instantiated: ", instance.name)
 
 
 func _unhandled_input(event: InputEvent) -> void:
