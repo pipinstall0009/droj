@@ -574,3 +574,7 @@ func dump_critical_error(error_context: String, script_origin: String = "Unknown
 
 func _exit_tree() -> void:
 	_dump.close()
+	# Очистка словарей позиционного/статичного трекинга: без этого каждый
+	# перезапуск сцены накапливает записи для ID умерших врагов/персонажей.
+	_ai_stuck_db.clear()
+	_entity_pos_db.clear()

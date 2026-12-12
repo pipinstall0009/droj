@@ -31,7 +31,7 @@ const QUALITY_TITLES := {
 
 ## Действие, ожидающее нажатия клавиши ("" — не ждём).
 var _capturing_action: String = ""
-var _key_buttons: Dictionary = {}
+var _key_buttons: Dictionary[String, Button] = {}
 var _fullscreen_toggle: CheckButton
 var _vsync_toggle: CheckButton
 var _quality_option: OptionButton
@@ -52,11 +52,11 @@ func _build_content(box: VBoxContainer) -> void:
 
 	# --- Графика.
 	box.add_child(make_section("ГРАФИКА"))
-	_fullscreen_toggle = _make_toggle("Полноэкранный режим", SettingsManager.fullscreen)
+	_fullscreen_toggle = _make_toggle("Полноэкранный режим", SettingsManager.get_fullscreen())
 	_fullscreen_toggle.toggled.connect(SettingsManager.set_fullscreen)
 	box.add_child(_fullscreen_toggle)
 
-	_vsync_toggle = _make_toggle("Вертикальная синхронизация", SettingsManager.vsync)
+	_vsync_toggle = _make_toggle("Вертикальная синхронизация", SettingsManager.get_vsync())
 	_vsync_toggle.toggled.connect(SettingsManager.set_vsync)
 	box.add_child(_vsync_toggle)
 
@@ -67,7 +67,7 @@ func _build_content(box: VBoxContainer) -> void:
 	_quality_option.custom_minimum_size = Vector2(220.0, 36.0)
 	for i in QUALITY_ORDER.size():
 		_quality_option.add_item(QUALITY_TITLES[QUALITY_ORDER[i]], i)
-	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.quality), 0, 2)
+	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.get_quality()), 0, 2)
 	_quality_option.item_selected.connect(_on_quality_selected)
 	quality_row.add_child(_quality_option)
 	box.add_child(quality_row)
@@ -81,11 +81,11 @@ func _build_content(box: VBoxContainer) -> void:
 	# --- Звук.
 	box.add_child(make_section("ЗВУК"))
 	box.add_child(_volume_row("Общая громкость", SettingsManager.BUS_MASTER,
-		SettingsManager.volume_master))
+		SettingsManager.get_volume_master()))
 	box.add_child(_volume_row("Музыка", SettingsManager.BUS_MUSIC,
-		SettingsManager.volume_music))
+		SettingsManager.get_volume_music()))
 	box.add_child(_volume_row("Эффекты", SettingsManager.BUS_SFX,
-		SettingsManager.volume_sfx))
+		SettingsManager.get_volume_sfx()))
 
 	box.add_child(make_divider())
 
@@ -208,9 +208,9 @@ func _update_quality_hint() -> void:
 
 func _on_reset() -> void:
 	SettingsManager.reset_to_defaults()
-	_fullscreen_toggle.button_pressed = SettingsManager.fullscreen
-	_vsync_toggle.button_pressed = SettingsManager.vsync
-	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.quality), 0, 2)
+	_fullscreen_toggle.button_pressed = SettingsManager.get_fullscreen()
+	_vsync_toggle.button_pressed = SettingsManager.get_vsync()
+	_quality_option.selected = clampi(QUALITY_ORDER.find(SettingsManager.get_quality()), 0, 2)
 	for action in _key_buttons.keys():
 		(_key_buttons[action] as Button).text = SettingsManager.get_key_name(str(action))
 	_update_quality_hint()

@@ -39,6 +39,9 @@ const CACHE_UPDATE_INTERVAL := 0.1  # обновляем кэш врагов 10 
 
 func _ready() -> void:
 	_setup_radar()
+	# Генерация карты зон тяжёлая (57 600 сэмплов шума): выносим в call_deferred,
+	# чтобы не блокировать первый кадр. Иначе HUD замирает до завершения.
+	_create_map_texture.call_deferred()
 	BugTracker.step("MinimapRadar ready (CanvasItem.draw_*). Size: %dx%d, радар %.0f м, карта %.0f м." % [
 		RADAR_SIZE.x, RADAR_SIZE.y, MAX_RADIUS, MAP_RADIUS])
 
@@ -66,7 +69,8 @@ func _setup_radar() -> void:
 
 	# Карта зон: строится ОДИН раз из BiomeMap (геометрия зон не зависит от
 	# сида — шум искажает только границы, для обзора это несущественно).
-	_map_texture = _create_map_texture()
+	# _map_texture создаётся асинхронно через call_deferred() в _ready(),
+	# чтобы не блокировать первый кадр (57 600 сэмплов шума).
 
 	# Подпись текущей зоны под картой.
 	_zone_label = Label.new()
@@ -80,6 +84,12 @@ func _setup_radar() -> void:
 
 	# Включаем отрисовку на этом Control.
 	self.draw.connect(_on_radar_draw)
+
+
+## Асинхронная генерация карты зон: вынесена из _setup_radar, чтобы не
+## блокировать первый кадр (57 600 сэмплов FastNoiseLite ≈ 40–60 мс).
+func _create_map_texture() -> void:
+	_map_texture = _build_map_texture()
 
 
 ## Создаём статическую текстуру фона один раз (тёмный круг с сеткой).
@@ -109,7 +119,7 @@ func _create_bg_texture() -> ImageTexture:
 ## Статическая текстура раскладки зон: 1 px = 1 м, центр мира — центр текстуры.
 ## geometric_zone — без шума (он только искажает границы): 57 600 сэмплов,
 ## ~40–60 мс один раз при создании HUD.
-func _create_map_texture() -> ImageTexture:
+func _build_map_texture() -> ImageTexture:
 	var img := Image.create(MAP_TEXTURE_SIZE, MAP_TEXTURE_SIZE, false, Image.FORMAT_RGBA8)
 	for py in MAP_TEXTURE_SIZE:
 		for px in MAP_TEXTURE_SIZE:

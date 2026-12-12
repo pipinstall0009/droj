@@ -56,6 +56,10 @@ var _nav_agent: NavigationAgent3D = null
 var _state_machine: EnemyStateMachine = null
 var _emissive_nodes: Array[Node3D] = []
 var _glb_animation: AnimationPlayer = null
+## Активные твины визуала: убиваем при смерти/повторном stagger, чтобы не
+## накапливались (каждый вызов play_stagger_visual / play_death_visual
+## создаёт новый tween — без kill() при повторном ударе старый не завершается).
+var _active_tweens: Array[Tween] = []
 ## Сообщения о сборке визуала печатаются один раз за запуск: иначе каждый
 ## враг писал отдельный критический дамп про отсутствующий MeshRoot.
 static var _reported_visual_issues: Dictionary = {}
@@ -340,7 +344,14 @@ func set_movement_intent(intent: Vector3, use_navmesh: bool) -> void:
 func play_stagger_visual() -> void:
 	if _mesh_root == null:
 		return
+	# Убиваем предыдущие твины стейгера — повторный удар не должен
+	# склеиваться с ещё не завершённой анимацией (иначе scale уйдёт в 0).
+	for tw in _active_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_active_tweens.clear()
 	var t: Tween = create_tween()
+	_active_tweens.append(t)
 	t.tween_property(_mesh_root, "scale", Vector3(0.82, 0.7, 0.82), 0.05)
 	t.tween_property(_mesh_root, "scale", Vector3(1.0, 1.0, 1.0), 0.3) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
@@ -349,7 +360,13 @@ func play_stagger_visual() -> void:
 func play_death_visual() -> void:
 	if _mesh_root == null:
 		return
+	# Убиваем все предыдущие твины — смерть должна быть единственной анимацией.
+	for tw in _active_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_active_tweens.clear()
 	var t: Tween = create_tween()
+	_active_tweens.append(t)
 	t.tween_property(_mesh_root, "rotation:x", PI / 2.0, 0.45) \
 		.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	t.tween_property(_mesh_root, "scale", Vector3(0.9, 0.85, 0.9), 0.5) \
@@ -370,8 +387,12 @@ func _die() -> void:
 	alive = false
 	remove_from_group("enemies")
 	collision_layer = 0  # CONSPECT 6.7: disable all collisions
-	if _nav_agent != null:
-		_nav_agent.avoidance_enabled = false
+	# Убиваем все активные твины визуала — при смерти они больше не нужны
+	# и мешают корректному завершению анимации.
+	for tw in _active_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_active_tweens.clear()
 	EventBus.enemy_died.emit(self)
 	_state_machine.transition_to(EnemyStateMachine.State.DEAD)
 

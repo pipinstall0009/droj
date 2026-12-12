@@ -481,12 +481,7 @@ func _spawn_dash_trail() -> void:
 	_dash_trail.emitting = true
 
 	# Auto-remove after dash completes
-	get_tree().create_timer(DASH_DURATION + 0.5).timeout.connect(func() -> void:
-		if is_instance_valid(_dash_trail):
-			_dash_trail.emitting = false
-			_dash_trail.queue_free()
-			_dash_trail = null
-	)
+	get_tree().create_timer(DASH_DURATION + 0.5).timeout.connect(_on_dash_trail_timeout)
 
 
 # ------------------------------------------------------------------ движение
@@ -586,3 +581,12 @@ func _sword_tween(target_z: float) -> void:
 	_sword_tween_ref = create_tween()
 	_sword_tween_ref.tween_property(_sword, "rotation:z", target_z, 0.12) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
+
+# ------------------------------------------------------------------ таймеры
+
+func _on_dash_trail_timeout() -> void:
+	if is_instance_valid(_dash_trail):
+		_dash_trail.emitting = false
+		_dash_trail.queue_free()
+		_dash_trail = null

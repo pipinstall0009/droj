@@ -33,7 +33,7 @@ func _ready() -> void:
 	# Пресет выставляем ДО создания сцены: она читает его при загрузке.
 	# Меняем только поле в памяти (без записи в настройки пользователя).
 	if quality != "" and SettingsManager.QUALITY_PRESETS.has(quality):
-		SettingsManager.quality = quality
+		SettingsManager.set_quality(quality)
 
 	var packed: PackedScene = preload("res://scenes/winter_biome.tscn") if target == "winter" \
 		else preload("res://scenes/world.tscn")
@@ -44,7 +44,7 @@ func _ready() -> void:
 	var viewport := get_viewport()
 	print("[PERF] target=%s quality=%s renderer=%s vsync=off window=%dx%d" % [
 		target,
-		str(SettingsManager.quality),
+		SettingsManager.get_quality(),
 		str(ProjectSettings.get_setting("rendering/renderer/rendering_method")),
 		viewport.get_visible_rect().size.x,
 		viewport.get_visible_rect().size.y,

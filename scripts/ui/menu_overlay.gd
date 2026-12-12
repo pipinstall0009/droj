@@ -29,7 +29,7 @@ var _content: VBoxContainer
 var _scroll: ScrollContainer
 var _back_button: Button
 var _dim: ColorRect
-var _appear_tween: Tween
+var _appear_tween: Tween = null
 var _closing: bool = false
 
 

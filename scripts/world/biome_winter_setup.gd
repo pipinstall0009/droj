@@ -317,6 +317,7 @@ func _on_enemy_died(enemy: Enemy) -> void:
 
 	TargetManager.register_target_destruction(enemy)
 	_enemies.erase(enemy)
+	enemy.queue_free()  # FIX: освобождаем узел из дерева, чтобы не копились orphan-ноды
 
 
 func _build_hint_ui() -> void:

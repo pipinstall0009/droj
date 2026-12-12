@@ -17,7 +17,7 @@ var enemies: Array[Enemy] = []
 var game_over_flag := false
 var _pending_restore: Dictionary = {}
 var target_manager: TargetManager
-var _toast_flags := { "dash": false }
+var _toast_flags: Dictionary[String, bool] = { "dash": false }
 
 # Автономная камера (AdvancedCamera3D): уровень держит прямую ссылку для
 # Camera Juicing через публичный API apply_impulse_shake().
@@ -30,6 +30,12 @@ var minimap: MinimapRadar
 var post_fx: PostProcessingFX
 
 var _lamp_timer := 0.0
+## Локальный RNG для _process(): глобальные randf()/randf_range() в доменной
+## логике горячего пути — антипаттерн (недетерминированность, пересечения
+## с другими системами). Cached RNG изолирует мерцание ламп.
+var _lamp_rng := RandomNumberGenerator.new()
+## Локальный RNG для дропа лута: тоже доменная логика в _on_enemy_died.
+var _drop_rng := RandomNumberGenerator.new()
 
 # Кэш ресурсов воксельного взрыва (создаются один раз, переиспользуются).
 var _explosion_mesh_gray: BoxMesh
@@ -48,6 +54,8 @@ var is_world_ready: bool = false
 func _ready() -> void:
 	add_to_group("main")
 	InputSetup.ensure_actions()
+	_lamp_rng.seed = Time.get_ticks_msec()
+	_drop_rng.seed = Time.get_ticks_msec() + 1
 
 	# Восстановление из сохранения (запуск через «Продолжить»): сид мира
 	# обязан примениться ДО генерации раскладки.
@@ -87,10 +95,7 @@ func _ready() -> void:
 	# графического конвейера BugTracker снял полный дамп UI-иерархии.
 	if OS.is_debug_build() and OS.get_cmdline_user_args().has("--auto-die-test"):
 		BugTracker.step("[AI-DIAGNOSTICS]: auto-die-test armed (player will die in 1.2 s).")
-		get_tree().create_timer(1.2).timeout.connect(func() -> void:
-			if is_instance_valid(player) and player.alive:
-				player.take_damage(99999.0)
-		)
+		get_tree().create_timer(1.2).timeout.connect(_on_auto_die_test)
 
 	# Твин-стик слашер: игра сразу стартует в GAMEPLAY.
 	GameStateManager.change_state(GameStateManager.GameState.GAMEPLAY)
@@ -244,7 +249,7 @@ func _on_enemy_died(enemy: Enemy) -> void:
 	
 	# Спавнить лут.
 	if is_instance_valid(loot_manager):
-		var loot_type := LootSystem.LootType.HEALTH_POTION if randf() < 0.4 else LootSystem.LootType.COIN
+		var loot_type := LootSystem.LootType.HEALTH_POTION if _drop_rng.randf() < 0.4 else LootSystem.LootType.COIN
 		loot_manager.spawn_loot(enemy.global_position, loot_type, 1)
 	
 	# Воспроизвести звук смерти.
@@ -299,7 +304,7 @@ func _process(delta: float) -> void:
 		_lamp_timer = 0.12
 		for light in world_builder.get_lamp_lights():
 			if is_instance_valid(light):
-				light.light_energy = light.light_energy * randf_range(0.86, 1.14)
+				light.light_energy = light.light_energy * _lamp_rng.randf_range(0.86, 1.14)
 	
 	# Звуки шагов игрока — только на земле (не в воздухе при рывке/падении).
 	if is_instance_valid(audio_manager) and is_instance_valid(player) and player.alive and player.is_on_floor():
@@ -321,16 +326,17 @@ func _spawn_voxel_explosion_gpu(pos: Vector3) -> void:
 	p.amount = 32
 	p.lifetime = 1.5
 	p.explosiveness = 1.0
-	p.draw_pass_1 = _explosion_mesh_hot if randf() > 0.4 else _explosion_mesh_gray
+	p.draw_pass_1 = _explosion_mesh_hot if _drop_rng.randf() > 0.4 else _explosion_mesh_gray
 	p.process_material = _explosion_process_material
 	actors_node.add_child(p)
 
 	# Безопасный таймер: валидация ссылки перед удалением (защита от Ctrl+R
 	# и перезагрузки сцены, когда нода уже уничтожена — нет nullptr-краша).
-	get_tree().create_timer(2.5).timeout.connect(func() -> void:
-		if is_instance_valid(p):
-			p.queue_free()
-	)
+	# Используем is_instance_valid вместо != null: в Godot 4.7+ это единственный
+	# надёжный способ проверить жив ли узел после сценариев перезагрузки.
+	var tree := get_tree()
+	if tree != null:
+		tree.create_timer(2.5).timeout.connect(_on_explosion_cleanup.bind(p))
 
 
 ## Ленивая инициализация ресурсов взрыва: два варианта меша обломков
@@ -384,6 +390,20 @@ func _ensure_explosion_resources() -> void:
 	_explosion_process_material.collision_bounce = 0.4
 
 
+# ------------------------------------------------------------------ таймеры
+
+## Авто-тест: убить игрока через 1.2 с (флаг --auto-die-test).
+func _on_auto_die_test() -> void:
+	if is_instance_valid(player) and player.alive:
+		player.take_damage(99999.0)
+
+
+## Очистить частицы взрыва по таймеру.
+func _on_explosion_cleanup(p: GPUParticles3D) -> void:
+	if is_instance_valid(p) and is_instance_valid(p.get_tree()):
+		p.queue_free()
+
+
 func _spawn_perf_overlay() -> void:
 	"""Временный debug-overlay: FPS, DC, Primitives, Process/Phys ms."""
 	var overlay_packed := preload("res://scenes/debug/perf_overlay.tscn")
@@ -394,4 +414,3 @@ func _spawn_perf_overlay() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart"):
 		get_tree().reload_current_scene()
-

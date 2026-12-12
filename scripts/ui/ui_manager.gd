@@ -239,8 +239,18 @@ func is_input_blocked() -> bool:
 
 func _exit_tree() -> void:
 	_close_screen()
+	# Освобождаем кэшированные экземпляры экранов: без этого каждый перезаход
+	# в меню создаёт дубликаты MenuScreen, которые живут до конца сессии.
+	for key in _screen_instances:
+		var inst: MenuScreen = _screen_instances[key] as MenuScreen
+		if inst != null and is_instance_valid(inst):
+			inst.queue_free()
+	_screen_instances.clear()
 	if input_blocker != null and is_instance_valid(input_blocker):
 		input_blocker.visible = false
+	if _settings_overlay != null and is_instance_valid(_settings_overlay):
+		_settings_overlay.queue_free()
+		_settings_overlay = null
 	var tree := get_tree()
 	if tree != null:
 		tree.paused = false

@@ -33,6 +33,11 @@ var _sfx_pool_index := 0
 const STEP_COOLDOWN_MS: int = 350
 var _last_step_ts: int = -10000
 
+## Локальный RNG для выбора случайных звуков — изолирует мерцание от глобального
+## randi()/randf(), обеспечивая детерминированность и отсутствие пересечений
+## с другими системами.
+var _sfx_rng := RandomNumberGenerator.new()
+
 
 # ------------------------------------------------------------------ INIT
 
@@ -122,7 +127,9 @@ func play_step(position: Vector3) -> void:
 		return
 	_last_step_ts = now
 	
-	var idx := randi() % _step_sounds.size()
+	_sfx_rng.seed = Time.get_ticks_msec()
+	
+	var idx := _sfx_rng.randi_range(0, _step_sounds.size() - 1)
 	play_3d_sound(position, _step_sounds[idx], 4.0, -10.0)
 
 
@@ -130,7 +137,7 @@ func play_step(position: Vector3) -> void:
 func play_attack(position: Vector3) -> void:
 	if _attack_sounds.is_empty():
 		return
-	var idx := randi() % _attack_sounds.size()
+	var idx := _sfx_rng.randi_range(0, _attack_sounds.size() - 1)
 	play_3d_sound(position, _attack_sounds[idx], 6.0, -8.0)
 
 
@@ -138,7 +145,7 @@ func play_attack(position: Vector3) -> void:
 func play_hit(position: Vector3) -> void:
 	if _hit_sounds.is_empty():
 		return
-	var idx := randi() % _hit_sounds.size()
+	var idx := _sfx_rng.randi_range(0, _hit_sounds.size() - 1)
 	play_3d_sound(position, _hit_sounds[idx], 5.0, -6.0)
 
 
@@ -146,7 +153,7 @@ func play_hit(position: Vector3) -> void:
 func play_enemy_death(position: Vector3) -> void:
 	if _enemy_death_sounds.is_empty():
 		return
-	var idx := randi() % _enemy_death_sounds.size()
+	var idx := _sfx_rng.randi_range(0, _enemy_death_sounds.size() - 1)
 	play_3d_sound(position, _enemy_death_sounds[idx], 12.0, -4.0)
 
 
@@ -182,10 +189,7 @@ func play_2d_stream(path: String, duration: float = -1.0) -> void:
 	add_child(player)
 	player.play()
 	if duration > 0.0:
-		get_tree().create_timer(duration).timeout.connect(func():
-			if is_instance_valid(player):
-				player.queue_free()
-		)
+		get_tree().create_timer(duration).timeout.connect(_on_2d_stream_timeout.bind(player))
 
 
 ## Загрузить звуковые файлы из папки assets/sounds/.
@@ -231,3 +235,10 @@ func load_audio_assets() -> void:
 		_step_sounds.size(), _attack_sounds.size(), _hit_sounds.size(),
 		_enemy_death_sounds.size(), _ambient_streams.size()
 	])
+
+
+# ------------------------------------------------------------------ таймеры
+
+func _on_2d_stream_timeout(player: AudioStreamPlayer) -> void:
+	if is_instance_valid(player):
+		player.queue_free()
